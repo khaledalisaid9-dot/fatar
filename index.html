@@ -781,6 +781,12 @@ function grandNet() {
   return grandRemaining() - grandOver();
 }
 
+function netLabel(net) {
+  if (net > 0) return 'على الزمايل ' + money(net) + ' ' + CONFIG.currency;
+  if (net < 0) return 'ليهم عندنا ' + money(-net) + ' ' + CONFIG.currency;
+  return 'الحساب متساوي ✓';
+}
+
 let payTimer = null;
 
 function setPaid(person, v) {
@@ -1628,7 +1634,7 @@ function buildPrint() {
     ? 'الباقي على الزمايل: ' + money(grandRemaining()) + ' ' + CONFIG.currency
     : 'كل الحسابات مدفوعة ✓') + '</div>';
   if (grandOver() > 0) html += '<div>ليهم عندنا: ' + money(grandOver()) + ' ' + CONFIG.currency + '</div>';
-  if (grandRemaining() > 0 && grandOver() > 0) html += '<div>بعد المقاصة: على الزمايل ' + money(grandNet()) + ' ' + CONFIG.currency + '</div>';
+  if (grandRemaining() > 0 && grandOver() > 0) html += '<div>بعد المقاصة: ' + netLabel(grandNet()) + '</div>';
   html += '<div>عدد السندوتشات: ' + totalSandwiches() + '</div>';
   if (totalDrinks() > 0) html += '<div>عدد المشروبات: ' + totalDrinks() + '</div>';
   html += '<div>عدد الزمايل: ' + orderedCount() + ' من ' + CONFIG.people.length + '</div>';
@@ -1705,7 +1711,7 @@ function snapshotText(entry) {
       : 'كل الحسابات مدفوعة ✓');
   }
   if (entry.over) lines.push('ليهم عندنا: ' + money(entry.over) + ' ' + CONFIG.currency);
-  if ((entry.rem || 0) > 0 && entry.over) lines.push('بعد المقاصة: على الزمايل ' + money(entry.rem - entry.over) + ' ' + CONFIG.currency);
+  if ((entry.rem || 0) > 0 && entry.over) lines.push('بعد المقاصة: ' + netLabel(entry.rem - entry.over));
   const counts = entry.itemTotals.filter(i => i.qty > 0).map(i => qtyLabel(i.qty, i.name)).join(' · ');
   if (counts) lines.push('الكميات: ' + counts);
   lines.push('عدد السندوتشات: ' + entry.sandwiches);
@@ -2059,7 +2065,7 @@ window.__fatar = {
   priceOf, publishConfig, saveItems, addItem, removeItem, openPrices, closePrices, renderEditor, commitItems,
   saveSnapshot, openArchive, renderArchive, renderArchDetail, get archive() { return archive; },
   buildPrint, printOrder, cancelMine,
-  paidFor, payState, setPaid, grandPaid, grandRemaining, grandOver, grandNet,
+  paidFor, payState, setPaid, grandPaid, grandRemaining, grandOver, grandNet, netLabel,
   isDrink, personSandwiches, personDrinks, totalDrinks, toggleDrink, payLabel, qtyLabel,
   openAddSheet, closeAddSheet, addItemQuick,
   get items() { return items; }
