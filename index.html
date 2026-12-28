@@ -877,8 +877,8 @@ function guessKind(name) {
 function normalizeKind(raw, name) {
   const k = raw && raw.kind;
   if (k === 'sandwich' || k === 'snack' || k === 'drink') return k;
+  /* توافق مع البيانات القديمة اللي كان فيها drink بس، وإلا نخمّن من الاسم */
   if (raw && raw.drink === true) return 'drink';
-  if (raw && raw.drink === false) return 'sandwich';
   return guessKind(name);
 }
 
