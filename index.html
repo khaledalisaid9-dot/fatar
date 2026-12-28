@@ -789,9 +789,10 @@ function setPaid(person, v) {
 
 function payLabel(ps) {
   if (!ps.total) return '';
-  if (ps.rem === 0) return 'دفع كامل ✓';
-  if (ps.paid > 0) return 'دفع ' + money(ps.paid) + ' · باقي ' + money(ps.rem);
-  return 'لسه مدفعش · باقي ' + money(ps.rem);
+  if (ps.over > 0) return 'ليه ' + money(ps.over) + ' ' + CONFIG.currency;
+  if (ps.rem === 0) return 'كامل ✓';
+  if (ps.paid > 0) return 'عليه ' + money(ps.rem) + ' · دفع ' + money(ps.paid);
+  return 'عليه ' + money(ps.rem) + ' ' + CONFIG.currency;
 }
 
 function personCount(person) {
@@ -1418,9 +1419,12 @@ function updatePay() {
   if (!ps.total) {
     rem.className = 'pay__rem';
     rem.textContent = 'مفيش طلب عليك لسه — اطلب الأول';
+  } else if (ps.over > 0) {
+    rem.className = 'pay__rem pay__rem--ok';
+    rem.textContent = 'ليك ' + money(ps.over) + ' ' + CONFIG.currency + ' · دفعت ' + money(ps.paid);
   } else if (ps.rem === 0) {
     rem.className = 'pay__rem pay__rem--ok';
-    rem.textContent = 'عليك 0 جنيه · حسابك كامل ✓';
+    rem.textContent = 'حسابك كامل ✓';
   } else if (ps.paid > 0) {
     rem.className = 'pay__rem';
     rem.textContent = 'عليك ' + money(ps.rem) + ' ' + CONFIG.currency + ' · دفعت ' + money(ps.paid);
@@ -1540,10 +1544,12 @@ function buildPrint() {
   html += '<table><thead><tr><th>الاسم</th><th>الطلب</th><th>الإجمالي</th><th>دفع</th><th>الباقي عليه</th></tr></thead><tbody>';
   rows.forEach(r => {
     let remCell;
-    if (r.paid >= r.total) {
-      remCell = '— <span class="pnote">' + (r.over > 0 ? '(دفع زيادة ' + money(r.over) + ')' : '(كامل ✓)') + '</span>';
+    if (r.over > 0) {
+      remCell = '— <span class="pnote">(ليه ' + money(r.over) + ' جنيه)</span>';
+    } else if (r.paid >= r.total) {
+      remCell = '— <span class="pnote">(كامل ✓)</span>';
     } else if (r.paid > 0) {
-      remCell = money(r.rem);
+      remCell = money(r.rem) + ' <span class="pnote">(دفع ' + money(r.paid) + ')</span>';
     } else {
       remCell = money(r.rem) + ' <span class="pnote">(لسه مدفعش)</span>';
     }
@@ -1564,7 +1570,7 @@ function buildPrint() {
     (grandRemaining() > 0
       ? 'الباقي على الزمايل: ' + money(grandRemaining()) + ' ' + CONFIG.currency
       : 'كل الحسابات مدفوعة ✓') + '</div>';
-  if (grandOver() > 0) html += '<div>دفعوا زيادة عن حسابهم: ' + money(grandOver()) + ' ' + CONFIG.currency + '</div>';
+  if (grandOver() > 0) html += '<div>ليهم عندنا: ' + money(grandOver()) + ' ' + CONFIG.currency + '</div>';
   html += '<div>عدد السندوتشات: ' + totalSandwiches() + '</div>';
   html += '<div>عدد الزمايل: ' + orderedCount() + ' من ' + CONFIG.people.length + '</div>';
   if (counts) html += '<div>الكميات: ' + escapeHtml(counts) + '</div>';
@@ -1620,11 +1626,14 @@ function snapshotText(entry) {
   lines.push('');
   entry.rows.forEach(r => {
     let line = r.name + ': ' + r.items.join('، ') + ' = ' + money(r.total) + ' ' + CONFIG.currency;
-    if (r.paid) {
-      line += ' (دفع ' + money(r.paid) + ' · ' +
-        (r.rem ? 'باقي ' + money(r.rem) : (r.over ? 'كامل · زيادة ' + money(r.over) : 'كامل')) + ')';
+    if (r.over > 0) {
+      line += ' (دفع ' + money(r.paid) + ' · ليه ' + money(r.over) + ')';
+    } else if (r.paid >= r.total) {
+      line += ' (دفع ' + money(r.paid) + ' · كامل)';
+    } else if (r.paid > 0) {
+      line += ' (دفع ' + money(r.paid) + ' · عليه ' + money(r.rem) + ')';
     } else {
-      line += ' (لسه مدفعش · باقي ' + money(r.total) + ')';
+      line += ' (لسه مدفعش · عليه ' + money(r.total) + ')';
     }
     lines.push(line);
   });
@@ -1636,7 +1645,7 @@ function snapshotText(entry) {
         ? 'الباقي على الزمايل: ' + money(entry.rem) + ' ' + CONFIG.currency
         : 'كل الحسابات مدفوعة ✓'));
   }
-  if (entry.over) lines.push('دفعوا زيادة عن حسابهم: ' + money(entry.over) + ' ' + CONFIG.currency);
+  if (entry.over) lines.push('ليهم عندنا: ' + money(entry.over) + ' ' + CONFIG.currency);
   const counts = entry.itemTotals.filter(i => i.qty > 0).map(i => qtyLabel(i.qty, i.name)).join(' · ');
   if (counts) lines.push('الكميات: ' + counts);
   lines.push('عدد السندوتشات: ' + entry.sandwiches);
