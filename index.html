@@ -584,7 +584,8 @@ function itemsFor(person) {
 function setQty(person, itemId, q) {
   if (!person) return;
   q = Math.max(0, Math.min(MAX_QTY, Math.round(q) || 0));
-  if (!state.orders[person]) state.orders[person] = {};
+  /* أول تعديل على الجهاز ده بيبدأ من الطلب الظاهر (المتزامن)، عشان ميضيعش باقى الأصناف */
+  if (!state.orders[person]) state.orders[person] = Object.assign({}, itemsFor(person));
   if (q === 0) delete state.orders[person][itemId];
   else state.orders[person][itemId] = q;
   state.stamps[person] = new Date().toISOString();
