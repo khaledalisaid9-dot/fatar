@@ -1240,9 +1240,8 @@ function renderMenu() {
   if (cm) cm.hidden = !(me && personItems(me).length);
   const ca = $('#btnCancelAllMenu');
   const ch = $('#cancelAllHint');
-  const isAdminMenu = (me === CONFIG.adminName);
-  if (ca) ca.hidden = !isAdminMenu;
-  if (ch) ch.hidden = !isAdminMenu;
+  if (ca) ca.hidden = false;
+  if (ch) ch.hidden = false;
   updateBar();
   updateHeader();
   updateStatus();
@@ -1301,7 +1300,7 @@ function renderBoard() {
   $('#grandNum').textContent = money(grandTotal());
   $('#grandSub').textContent = totalSandwiches() + ' سندوتش · ' + orderedCount() + ' من ' + CONFIG.people.length + ' زميل';
   $('#boardPill').textContent = orderedCount() + ' من ' + CONFIG.people.length + ' طلبوا';
-  $('#btnReset').hidden = (me !== CONFIG.adminName);
+  $('#btnReset').hidden = false;
   $('#btnPrices').hidden = (me !== CONFIG.adminName);
   updateStatus();
 
