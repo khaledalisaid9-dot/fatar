@@ -334,9 +334,8 @@ const CONFIG = {
   currency: 'جنيه',
   adminName: 'خالد على',
   sync: {
-    base: 'https://kvdb.io',
-    bucket: 'UAb2CANUcybkLNZWhpKxYY',
-    prefix: 'fatar-'
+    base: 'https://ntfy.sh',
+    topic: 'fatar-khaled-7q2x9m4b'
   },
   items: [
     { id: 'foul',    name: 'فول',   price: 20, icon: 'foul' },
@@ -382,8 +381,10 @@ const KEY_LEGACY = 'fatar:orders:v1';
 const KEY_ME = 'fatar:me:v1';
 const MAX_QTY = 30;
 const PUSH_DELAY = 1200;
-const REFRESH_MS = 5000;
-const FETCH_TIMEOUT = 7000;
+const RECONNECT_MS = 8000;
+const WATCHDOG_MS = 30000;
+const STREAM_STALE_MS = 90000;
+const FETCH_TIMEOUT = 8000;
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.prototype.slice.call(r.querySelectorAll(s));
@@ -394,19 +395,30 @@ const store = {
   del(k) { try { localStorage.removeItem(k); } catch (e) {} }
 };
 
-let state = { orders: {}, stamps: {} };   // orders: person -> {itemId: qty}   stamps: person -> iso
+let state = { orders: {}, stamps: {}, pendingReset: false };
 let me = null;
-let remote = {};      // person -> {items:{itemId:qty}, at:number}
-let readState = 'idle';        // idle | ok | offline
-let canWrite = 'unknown';      // unknown | ok | denied | offline
-let writeState = {};           // person -> pending | ok | offline | denied
+let remote = {};          // person -> {items:{itemId:qty}, at:number(ms)}
+let resetAt = 0;          // آخر تصفير (وقت السيرفر بالمللى)
+let readState = 'idle';   // idle | ok | offline
+let writeState = {};      // person -> pending | ok | offline | denied
 let lastSync = null;
-let pending = {};     // person -> true (not sent yet)
+let pending = {};         // person -> true
 const pushTimers = {};
-let refreshTimer = null;
+
+let streamAbort = null;
+let streamOpen = false;
+let lastLineAt = 0;
+let reconnectTimer = null;
+let watchdogTimer = null;
+let renderTimer = null;
 let refreshing = false;
 
 /* ---------------- state ---------------- */
+function dayKey(d) {
+  d = d || new Date();
+  return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+}
+
 function loadState() {
   let raw = store.get(KEY_STATE);
   if (raw) {
@@ -415,21 +427,39 @@ function loadState() {
       if (p && typeof p === 'object') {
         state.orders = (p.orders && typeof p.orders === 'object') ? p.orders : {};
         state.stamps = (p.stamps && typeof p.stamps === 'object') ? p.stamps : {};
+        state.pendingReset = !!p.pendingReset;
       }
-    } catch (e) { state = { orders: {}, stamps: {} }; }
+    } catch (e) { state = { orders: {}, stamps: {}, pendingReset: false }; }
   } else {
     const legacy = store.get(KEY_LEGACY);
     if (legacy) {
       try {
         const o = JSON.parse(legacy);
         if (o && typeof o === 'object') {
+          const now = new Date().toISOString();
           state.orders = o;
           state.stamps = {};
+          Object.keys(o).forEach(p => { state.stamps[p] = now; });
           persist();
         }
       } catch (e) {}
     }
   }
+
+  /* طلب النهارده بس — أى طلب من يوم فات بيتشال لوحده */
+  const today = dayKey();
+  Object.keys(state.stamps).forEach(p => {
+    const d = new Date(state.stamps[p]);
+    if (isNaN(d.getTime()) || dayKey(d) !== today) {
+      delete state.stamps[p];
+      delete state.orders[p];
+    }
+  });
+  Object.keys(state.orders).forEach(p => {
+    if (!state.stamps[p]) delete state.orders[p];
+  });
+  persist();
+
   const m = store.get(KEY_ME);
   me = (m && CONFIG.people.indexOf(m) !== -1) ? m : null;
 }
@@ -437,11 +467,6 @@ function loadState() {
 function persist() { store.set(KEY_STATE, JSON.stringify(state)); }
 
 /* ---------------- items & totals ---------------- */
-function keyFor(person) {
-  const i = CONFIG.people.indexOf(person);
-  return i === -1 ? null : CONFIG.sync.prefix + (i + 1);
-}
-
 function itemsToNames(items) {
   const out = {};
   CONFIG.items.forEach(it => { out[it.name] = (items && items[it.id]) || 0; });
@@ -537,126 +562,156 @@ function clockStr(d) {
 }
 
 /* ---------------- sync ---------------- */
-function urlFor(person) {
-  return CONFIG.sync.base + '/' + CONFIG.sync.bucket + '/' + keyFor(person);
+function topicUrl(suffix) {
+  return CONFIG.sync.base + '/' + CONFIG.sync.topic + (suffix || '');
 }
 
 function fetchJSON(url, opts) {
   const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
   const timer = ctl ? setTimeout(() => ctl.abort(), FETCH_TIMEOUT) : null;
   const o = Object.assign({}, opts || {});
-  if (ctl) o.signal = ctl.signal;
+  if (ctl && !o.signal) o.signal = ctl.signal;
   return fetch(url, o).then(res => { if (timer) clearTimeout(timer); return res; },
     err => { if (timer) clearTimeout(timer); throw err; });
 }
 
 function syncHealth() {
   const ws = Object.keys(writeState).map(k => writeState[k]);
-  if (canWrite === 'denied' || ws.indexOf('denied') !== -1) return 'denied';
-  if (canWrite === 'offline' || readState === 'offline' || ws.indexOf('offline') !== -1) return 'offline';
-  if (canWrite === 'ok' || readState === 'ok') return 'ok';
+  if (ws.indexOf('denied') !== -1) return 'denied';
+  if (readState === 'offline' || ws.indexOf('offline') !== -1) return 'offline';
+  if (readState === 'ok') return 'ok';
   return 'idle';
 }
 
-function probeWrite() {
-  const url = CONFIG.sync.base + '/' + CONFIG.sync.bucket + '/' + CONFIG.sync.prefix + '0';
-  return fetchJSON(url, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-    body: JSON.stringify({ at: new Date().toISOString() })
-  }).then(res => { canWrite = res.ok ? 'ok' : 'denied'; })
-    .catch(() => { canWrite = 'offline'; })
-    .then(() => { updateStatus(); });
+/* ---- استقبال الرسايل ---- */
+function applyPayload(payload, serverTimeMs) {
+  if (!payload || typeof payload !== 'object') return;
+  const st = Number(serverTimeMs) || 0;
+
+  if (payload.reset) {
+    if (st > resetAt) {
+      resetAt = st;
+      remote = {};
+      dropStaleLocal();
+    }
+    return;
+  }
+  if (st && st < resetAt) return;              // رسالة قديمة قبل التصفير
+  const name = (CONFIG.people.indexOf(payload.name) !== -1) ? payload.name : null;
+  if (!name) return;
+  const at = Date.parse(payload.at || '') || st || 0;
+  const cur = remote[name];
+  if (cur && cur.at > at) return;
+  remote[name] = { items: namesToItems(payload.items), at: at };
 }
 
-function pushPerson(person) {
-  const key = keyFor(person);
-  if (!key) return Promise.resolve();
-  const items = itemsFor(person);
-  const at = state.stamps[person] || new Date().toISOString();
-  const body = JSON.stringify({
-    name: person,
-    items: itemsToNames(items),
-    total: personTotal(person),
-    at: at
+function dropStaleLocal() {
+  let changed = false;
+  Object.keys(state.stamps).forEach(p => {
+    if (localStamp(p) < resetAt) { delete state.stamps[p]; delete state.orders[p]; changed = true; }
   });
-  pending[person] = true;
-  return fetchJSON(urlFor(person), {
-    method: 'PUT',
-    headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-    body: body
-  }).then(res => {
-    if (!res.ok) throw new Error('http ' + res.status);
-    delete pending[person];
-    remote[person] = { items: items, at: Date.parse(at) || Date.now() };
-    writeState[person] = 'ok';
-    canWrite = 'ok';
-    updateStatus();
-  }).catch(err => {
-    const aborted = err && (err.name === 'AbortError' || err.name === 'TypeError');
-    writeState[person] = aborted ? 'offline' : 'denied';
-    if (aborted) { if (canWrite === 'unknown') canWrite = 'offline'; }
-    else canWrite = 'denied';
-    updateStatus();
-  });
+  if (changed) persist();
 }
 
-function schedulePush(person) {
-  clearTimeout(pushTimers[person]);
-  pushTimers[person] = setTimeout(() => { pushPerson(person); }, PUSH_DELAY);
+function onLine(line) {
+  let obj = null;
+  try { obj = JSON.parse(line); } catch (e) { return; }
+  if (!obj || obj.event !== 'message') return;
+  let payload = null;
+  try { payload = JSON.parse(obj.message); } catch (e) { return; }
+  applyPayload(payload, obj.time ? obj.time * 1000 : 0);
+  lastLineAt = Date.now();
+  readState = 'ok';
+  lastSync = new Date();
+  scheduleRender();
 }
 
-function flushPending() {
-  const who = Object.keys(pending);
-  if (!who.length) return Promise.resolve();
-  return Promise.all(who.map(p => pushPerson(p)));
+function scheduleRender() {
+  if (renderTimer) return;
+  renderTimer = setTimeout(() => {
+    renderTimer = null;
+    renderCurrent();
+  }, 150);
 }
 
-function pullAll() {
+/* ---- بث مباشر (طلب واحد بس، والتحديث بيوصل لحظى) ---- */
+function startStream() {
+  if (streamAbort) return;
+  const ctl = new AbortController();
+  streamAbort = ctl;
+  lastLineAt = Date.now();
+
+  fetch(topicUrl('/json?since=all'), { signal: ctl.signal, cache: 'no-store' })
+    .then(res => {
+      if (!res.ok) throw new Error('http ' + res.status);
+      if (!res.body || !res.body.getReader) throw new Error('no stream');
+      streamOpen = true;
+      readState = 'ok';
+      updateStatus();
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      const pump = () => reader.read().then(({ value, done }) => {
+        if (done) throw new Error('stream closed');
+        lastLineAt = Date.now();
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, i).trim();
+          buf = buf.slice(i + 1);
+          if (line) onLine(line);
+        }
+        return pump();
+      });
+      return pump();
+    })
+    .catch(err => {
+      if (ctl.signal.aborted) return;
+      streamOpen = false;
+      streamAbort = null;
+      if (readState !== 'ok') { readState = 'offline'; }
+      updateStatus();
+      scheduleReconnect();
+    });
+}
+
+function stopStream() {
+  if (streamAbort) {
+    try { streamAbort.abort(); } catch (e) {}
+    streamAbort = null;
+  }
+  streamOpen = false;
+}
+
+function scheduleReconnect() {
+  clearTimeout(reconnectTimer);
+  reconnectTimer = setTimeout(() => {
+    if (document.hidden) { scheduleReconnect(); return; }
+    pollOnce().then(() => startStream());
+  }, RECONNECT_MS);
+}
+
+/* ---- سؤال مرة واحدة (زرار التحديث + بديل لو البث وقع) ---- */
+function pollOnce() {
   if (refreshing) return Promise.resolve();
   refreshing = true;
   setSyncBusy(true);
-  const jobs = CONFIG.people.map(person => {
-    return fetchJSON(urlFor(person), { cache: 'no-store' }).then(res => {
-      if (res.status === 404) return { person: person, data: null };
+  return fetchJSON(topicUrl('/json?poll=1&since=all'), { cache: 'no-store' })
+    .then(res => {
       if (!res.ok) throw new Error('http ' + res.status);
       return res.text().then(txt => {
-        if (!txt || !txt.trim()) return { person: person, data: null };
-        let data = null;
-        try { data = JSON.parse(txt); } catch (e) { data = null; }
-        return { person: person, data: data };
+        txt.split('\n').forEach(l => { if (l.trim()) onLine(l); });
+        readState = 'ok';
+        lastSync = new Date();
       });
-    }).then(r => r, err => ({ error: err }));
-  });
-
-  return Promise.all(jobs).then(results => {
-    let failed = 0, httpFail = 0;
-    const next = {};
-    results.forEach(r => {
-      if (!r || r.error) { failed++; return; }
-      if (!r.data) return;
-      const at = Date.parse(r.data.at || '');
-      next[r.person] = {
-        items: namesToItems(r.data.items),
-        at: isNaN(at) ? 0 : at
-      };
+    })
+    .catch(() => { readState = 'offline'; })
+    .then(() => {
+      refreshing = false;
+      setSyncBusy(false);
+      updateStatus();
+      renderCurrent();
     });
-    if (failed) {
-      readState = 'offline';
-    } else {
-      remote = next;
-      lastSync = new Date();
-      readState = 'ok';
-    }
-    refreshing = false;
-    setSyncBusy(false);
-    renderCurrent();
-  }).catch(() => {
-    refreshing = false;
-    setSyncBusy(false);
-    readState = 'offline';
-    updateStatus();
-  });
 }
 
 function setSyncBusy(on) {
@@ -664,15 +719,82 @@ function setSyncBusy(on) {
   if (b) b.classList.toggle('spin', !!on);
 }
 
-function startAutoRefresh() {
-  if (refreshTimer) clearInterval(refreshTimer);
-  refreshTimer = setInterval(() => {
-    const boardOpen = !$('#scr-board').hidden;
-    if (!boardOpen) return;
+function startWatchdog() {
+  if (watchdogTimer) clearInterval(watchdogTimer);
+  watchdogTimer = setInterval(() => {
     if (document.hidden) return;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) { readState = 'offline'; updateStatus(); return; }
-    pullAll();
-  }, REFRESH_MS);
+    if (streamOpen && Date.now() - lastLineAt > STREAM_STALE_MS) {
+      stopStream();
+      startStream();
+    }
+  }, WATCHDOG_MS);
+}
+
+/* ---- نشر طلب الزميل ---- */
+function publishPerson(person) {
+  const at = state.stamps[person] || new Date().toISOString();
+  const payload = {
+    name: person,
+    items: itemsToNames(itemsFor(person)),
+    total: personTotal(person),
+    at: at
+  };
+  pending[person] = true;
+  writeState[person] = 'pending';
+  updateStatus();
+
+  return fetchJSON(topicUrl(''), {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+    body: JSON.stringify(payload)
+  }).then(res => {
+    if (!res.ok) throw new Error('http ' + res.status);
+    return res.json().then(m => m, () => null).then(m => {
+      delete pending[person];
+      writeState[person] = 'ok';
+      applyPayload(payload, (m && m.time) ? m.time * 1000 : Date.now());
+      lastSync = new Date();
+      updateStatus();
+      renderCurrent();
+    });
+  }).catch(err => {
+    const off = err && (err.name === 'AbortError' || err.name === 'TypeError');
+    writeState[person] = off ? 'offline' : 'denied';
+    updateStatus();
+  });
+}
+
+function schedulePush(person) {
+  clearTimeout(pushTimers[person]);
+  pushTimers[person] = setTimeout(() => { publishPerson(person); }, PUSH_DELAY);
+}
+
+function flushPending() {
+  const who = Object.keys(pending);
+  if (!who.length) return Promise.resolve();
+  return Promise.all(who.map(p => publishPerson(p)));
+}
+
+function publishReset() {
+  const payload = { reset: true, at: new Date().toISOString() };
+  return fetchJSON(topicUrl(''), {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+    body: JSON.stringify(payload)
+  }).then(res => {
+    if (!res.ok) throw new Error('http ' + res.status);
+    return res.json().then(m => m, () => null).then(m => {
+      state.pendingReset = false;
+      persist();
+      resetAt = (m && m.time) ? m.time * 1000 : Date.now();
+      remote = {};
+      return true;
+    });
+  }).catch(() => {
+    state.pendingReset = true;
+    persist();
+    return false;
+  });
 }
 
 /* ---------------- screens ---------------- */
@@ -741,7 +863,7 @@ function updateStatus() {
       txt.textContent = 'مش متصل — الطلبات بتتحدث لما النت يرجع';
     } else if (health === 'denied') {
       line.className = 'sync sync--bad';
-      txt.textContent = 'المزامنة متوقفة — السيرفر رافض استقبال الطلبات';
+      txt.textContent = 'المزامنة متوقفة — السيرفر رافض الطلبات دلوقتي';
     } else {
       line.className = 'sync';
       txt.textContent = 'بيتحدّث…';
@@ -941,27 +1063,22 @@ async function copyText(text) {
 }
 
 function resetAll() {
-  if (!confirm('تصفير الفطار؟ هيمسح طلبات كل الزمايل من السيرفر ومن الجهاز.')) return;
+  if (!confirm('تصفير الفطار؟ هيمسح طلبات كل الزمايل ويبدأ يوم جديد.')) return;
   const btn = $('#btnReset');
   btn.disabled = true;
   btn.textContent = 'بيتصفّر…';
-  const probeUrl = CONFIG.sync.base + '/' + CONFIG.sync.bucket + '/' + CONFIG.sync.prefix + '0';
-  const jobs = CONFIG.people.map(p => fetchJSON(urlFor(p), { method: 'DELETE' })
-    .then(() => true, () => false))
-    .concat([fetchJSON(probeUrl, { method: 'DELETE' }).then(() => true, () => false)]);
-  Promise.all(jobs).then(() => {
-    state = { orders: {}, stamps: {} };
-    persist();
-    remote = {};
-    pending = {};
-    writeState = {};
-    lastSync = new Date();
-    readState = 'ok';
-    probeWrite();
+  state.orders = {};
+  state.stamps = {};
+  persist();
+  remote = {};
+  pending = {};
+  writeState = {};
+  publishReset().then(ok => {
     btn.disabled = false;
     btn.textContent = 'تصفير الفطار';
+    lastSync = new Date();
     renderBoard();
-    toast('اتصفّر — يوم جديد');
+    toast(ok ? 'اتصفّر — يوم جديد' : 'اتمسح من جهازك — هيتمسح للكل لما النت يرجع');
   });
 }
 
@@ -988,8 +1105,7 @@ function wire() {
   });
 
   $('#btnRefresh').addEventListener('click', () => {
-    if (refreshing) return;
-    pullAll().then(() => toast('اتحدّث'));
+    pollOnce().then(() => { if (!streamOpen) startStream(); toast('اتحدّث'); });
   });
 
   $('#btnText').addEventListener('click', () => {
@@ -1011,18 +1127,21 @@ function wire() {
 
   $('#btnReset').addEventListener('click', resetAll);
 
-  window.addEventListener('online', () => { flushPending().then(() => pullAll()); });
+  window.addEventListener('online', () => { flushPending().then(() => pollOnce()); });
   window.addEventListener('offline', () => { readState = 'offline'; updateStatus(); });
+
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && !$('#scr-board').hidden) pullAll();
+    if (document.hidden) return;
+    if (!$('#scr-board').hidden) pollOnce();
+    if (!streamOpen) startStream();
   });
 }
 
 function openBoard() {
   renderBoard();
   show('scr-board');
-  probeWrite();
-  pullAll();
+  pollOnce();
+  if (!streamOpen) startStream();
 }
 
 function boot() {
@@ -1030,10 +1149,12 @@ function boot() {
   renderNames();
   if (me) { renderMenu(); show('scr-menu'); } else { show('scr-name'); }
   wire();
-  startAutoRefresh();
   updateStatus();
-  probeWrite();
-  pullAll();
+  startWatchdog();
+  pollOnce().then(() => {
+    startStream();
+    if (state.pendingReset) publishReset();
+  });
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
@@ -1047,15 +1168,16 @@ window.__fatar = {
   get orders() { return state.orders; },
   get state() { return state; },
   get remote() { return remote; },
+  get resetAt() { return resetAt; },
   get net() { return syncHealth(); },
-  get canWrite() { return canWrite; },
+  get readState() { return readState; },
   get writeState() { return writeState; },
-  probeWrite, syncHealth,
-  get pending() { return pending; },
   setQty, itemsFor, personTotal, itemCount, grandTotal, totalSandwiches, orderedCount,
   orderText, pickPerson, step, renderBoard, renderNames, renderMenu, openBoard,
-  pullAll, pushPerson, resetAll, itemsToNames, namesToItems, keyFor
+  pollOnce, publishPerson, publishReset, resetAll, applyPayload, syncHealth,
+  startStream, stopStream, itemsToNames, namesToItems
 };
+
 </script>
 </body>
 </html>
