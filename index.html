@@ -61,6 +61,7 @@
   .btn:active{transform:scale(.97)}
   .btn--primary{background:linear-gradient(160deg,#e8890c,#c2680a);color:#fff;box-shadow:0 10px 22px -12px rgba(194,104,10,.9)}
   .btn--dark{background:var(--dark);color:#fff}
+  .btn--yellow{background:linear-gradient(160deg,#f7bb25,#e08c07);color:#241a0d;box-shadow:0 10px 22px -14px rgba(224,140,7,.9)}
   .btn--ghost{background:#fff;color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
   .btn--wa{background:#1faa59;color:#fff}
   .btn--danger{background:#fff;color:#b91c1c;box-shadow:inset 0 0 0 1px #f3d3d3}
@@ -340,15 +341,31 @@
       </div>
 
       <div class="actions">
-        <button class="btn btn--dark btn--block" id="btnText">اعمل نص الأوردر</button>
+        <button class="btn btn--yellow btn--block" id="btnText">اعمل نص الأوردر</button>
         <pre class="pre" id="orderText" hidden></pre>
         <div class="row">
           <button class="btn btn--ghost" id="btnCopy">انسخ</button>
           <button class="btn btn--wa" id="btnWa">واتساب</button>
         </div>
+        <div class="row">
+          <button class="btn btn--primary" id="btnSaveOrder">حفظ الأوردر</button>
+          <button class="btn btn--ghost" id="btnArchive">الأرشيف</button>
+        </div>
         <button class="btn btn--danger btn--block" id="btnReset" hidden>تصفير الفطار</button>
       </div>
       <div class="foot">دوس على أى اسم عشان تعدل طلبه</div>
+    </section>
+
+    <!-- 4. archive -->
+    <section id="scr-archive" hidden>
+      <button class="back" id="btnBack3">‹ رجوع للوحة</button>
+      <div class="board-hd">
+        <h2>الأرشيف</h2>
+        <span class="pill" id="archPill"></span>
+      </div>
+      <div class="card people" id="archList"></div>
+      <div id="archDetail" hidden></div>
+      <div class="foot">الأرشيف بيتحفظ على الجهاز ده ويفضل موجود بعد ما تقفل الصفحة</div>
     </section>
   </main>
 </div>
@@ -1065,7 +1082,7 @@ function publishReset() {
 
 /* ---------------- screens ---------------- */
 function show(id) {
-  ['scr-name', 'scr-menu', 'scr-board'].forEach(s => {
+  ['scr-name', 'scr-menu', 'scr-board', 'scr-archive'].forEach(s => {
     const el = document.getElementById(s);
     if (el) el.hidden = (s !== id);
   });
@@ -1281,6 +1298,166 @@ function orderText() {
   return lines.join('\n');
 }
 
+/* ---------------- archive ---------------- */
+const KEY_ARCHIVE = 'fatar:archive:v1';
+let archive = [];
+
+function loadArchive() {
+  try {
+    const raw = store.get(KEY_ARCHIVE);
+    const arr = raw ? JSON.parse(raw) : [];
+    archive = Array.isArray(arr) ? arr : [];
+  } catch (e) { archive = []; }
+}
+
+function persistArchive() {
+  try { store.set(KEY_ARCHIVE, JSON.stringify(archive.slice(0, 60))); } catch (e) {}
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function snapshotText(entry) {
+  const lines = [];
+  lines.push('🍽️ أوردر الفطار — ' + entry.dateLabel + ' — ' + entry.timeLabel);
+  lines.push('');
+  entry.rows.forEach(r => {
+    lines.push(r.name + ': ' + r.items.join('، ') + ' = ' + money(r.total) + ' ' + CONFIG.currency);
+  });
+  lines.push('');
+  lines.push('الإجمالي: ' + money(entry.grand) + ' ' + CONFIG.currency);
+  const counts = entry.itemTotals.filter(i => i.qty > 0).map(i => i.name + ' ' + i.qty).join(' · ');
+  if (counts) lines.push('الكميات: ' + counts);
+  lines.push('عدد السندوتشات: ' + entry.sandwiches);
+  return lines.join('\n');
+}
+
+function saveSnapshot() {
+  if (!orderedCount()) { toast('مفيش طلبات تحفظها'); return; }
+  const d = new Date();
+  const entry = {
+    id: 'a' + d.getTime(),
+    at: d.toISOString(),
+    day: d.getDate(),
+    dateLabel: todayStr(),
+    timeLabel: clockStr(d).slice(0, 5),
+    rows: CONFIG.people
+      .map(p => ({ name: p, items: personItems(p).map(i => i.name + ' ×' + i.qty), total: personTotal(p) }))
+      .filter(r => r.items.length),
+    itemTotals: items.map(it => ({ name: it.name, qty: itemCount(it.id) })),
+    grand: grandTotal(),
+    sandwiches: totalSandwiches(),
+    people: orderedCount()
+  };
+  entry.text = snapshotText(entry);
+  archive.unshift(entry);
+  archive = archive.slice(0, 60);
+  persistArchive();
+  toast('اتحفظ فى الأرشيف ✓');
+  if (!$('#scr-archive').hidden) renderArchive();
+}
+
+function renderArchive() {
+  const list = $('#archList');
+  const pill = $('#archPill');
+  if (pill) pill.textContent = archive.length ? archive.length + ' يوم' : 'فاضى';
+  if (!list) return;
+  list.innerHTML = '';
+  if (!archive.length) {
+    const empty = document.createElement('div');
+    empty.className = 'prow prow__none';
+    empty.innerHTML = '<span class="prow__body"><span class="prow__items">مفيش أوردرات محفوظة لسه — احفظ أوردر من اللوحة</span></span>';
+    list.appendChild(empty);
+    const det = $('#archDetail');
+    if (det) det.hidden = true;
+    return;
+  }
+  archive.forEach(e => {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'prow';
+    row.dataset.id = e.id;
+    row.innerHTML =
+      '<span class="prow__av">' + (e.day || '•') + '</span>' +
+      '<span class="prow__body">' +
+        '<span class="prow__name">' + e.dateLabel + ' — ' + e.timeLabel + '</span>' +
+        '<span class="prow__items">' + e.people + ' زميل · ' + e.sandwiches + ' سندوتش</span>' +
+      '</span>' +
+      '<span class="prow__total">' + money(e.grand) + ' <span>جنيه</span></span>';
+    row.addEventListener('click', () => renderArchDetail(e.id));
+    list.appendChild(row);
+  });
+}
+
+function renderArchDetail(id) {
+  const e = archive.filter(x => x.id === id)[0];
+  if (!e) return;
+  const box = $('#archDetail');
+  box.hidden = false;
+  box.innerHTML =
+    '<div class="sec-title" style="margin-top:18px"><h2>تفاصيل ' + e.dateLabel + '</h2><span class="hint">' + e.timeLabel + '</span></div>' +
+    '<div class="card people" id="archRows"></div>' +
+    '<pre class="pre">' + escapeHtml(e.text) + '</pre>' +
+    '<div class="actions">' +
+      '<div class="row">' +
+        '<button class="btn btn--ghost" id="archCopy">انسخ النص</button>' +
+        '<button class="btn btn--primary" id="archDl">نزّل ملف</button>' +
+      '</div>' +
+      '<button class="btn btn--danger btn--block" id="archDel">حذف الحفظ ده</button>' +
+    '</div>';
+
+  const rows = $('#archRows');
+  e.rows.forEach(r => {
+    const row = document.createElement('div');
+    row.className = 'prow';
+    row.innerHTML =
+      '<span class="prow__body">' +
+        '<span class="prow__name">' + r.name + '</span>' +
+        '<span class="prow__items">' + r.items.join(' · ') + '</span>' +
+      '</span>' +
+      '<span class="prow__total">' + money(r.total) + ' <span>جنيه</span></span>';
+    rows.appendChild(row);
+  });
+
+  $('#archCopy').addEventListener('click', async () => {
+    const ok = await copyText(e.text);
+    toast(ok ? 'اتنسخ ✓' : 'مقدرتش أنسخ');
+  });
+  $('#archDl').addEventListener('click', () => {
+    downloadText('فطار-' + String(e.dateLabel).replace(/\//g, '-') + '.txt', e.text);
+    toast('اتنزّل');
+  });
+  $('#archDel').addEventListener('click', () => {
+    if (!confirm('تحذف حفظ ' + e.dateLabel + '؟')) return;
+    archive = archive.filter(x => x.id !== e.id);
+    persistArchive();
+    box.hidden = true;
+    renderArchive();
+    toast('اتحذف');
+  });
+
+  box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function downloadText(filename, text) {
+  try {
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1500);
+  } catch (e) { toast('مقدرتش أنزّل الملف'); }
+}
+
+function openArchive() {
+  renderArchive();
+  show('scr-archive');
+}
+
 /* ---------------- toast ---------------- */
 let toastTimer = null;
 function toast(msg) {
@@ -1397,6 +1574,9 @@ function wire() {
     window.open(url, '_blank');
   });
 
+  $('#btnSaveOrder').addEventListener('click', saveSnapshot);
+  $('#btnArchive').addEventListener('click', openArchive);
+  $('#btnBack3').addEventListener('click', () => { renderBoard(); show('scr-board'); });
   $('#btnReset').addEventListener('click', resetAll);
   $('#btnPrices').addEventListener('click', openPrices);
   $('#btnPricesMenu').addEventListener('click', openPrices);
@@ -1434,6 +1614,7 @@ function openBoard() {
 
 function boot() {
   loadState();
+  loadArchive();
   renderNames();
   if (me) { renderMenu(); show('scr-menu'); } else { show('scr-name'); }
   wire();
@@ -1467,6 +1648,7 @@ window.__fatar = {
   pollOnce, publishPerson, publishReset, resetAll, applyPayload, syncHealth,
   startStream, stopStream, itemsToNames, namesToItems,
   priceOf, publishConfig, saveItems, addItem, removeItem, openPrices, closePrices, renderEditor, commitItems,
+  saveSnapshot, openArchive, renderArchive, renderArchDetail, get archive() { return archive; },
   get items() { return items; }
 };
 
