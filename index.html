@@ -809,6 +809,9 @@ function orderedCount() {
 
 function money(n) { return Number(n).toLocaleString('en-US'); }
 
+/* الكمية بنفس أسلوب الزمايل: «2 فول» مش «فول ×2» */
+function qtyLabel(qty, name) { return qty + ' ' + name; }
+
 function initials(name) {
   const parts = String(name).trim().split(/\s+/).map(w => w.replace(/^ال/, '')).filter(Boolean);
   if (!parts.length) return '؟';
@@ -1437,7 +1440,7 @@ function renderBoard() {
     row.className = 'prow' + (items.length ? '' : ' prow__none');
     row.dataset.person = p;
     const summary = items.length
-      ? items.map(i => i.name + ' ×' + i.qty).join(' · ')
+      ? items.map(i => qtyLabel(i.qty, i.name)).join(' · ')
       : 'لسه مطلبش';
     const ps = payState(p);
     const payTxt = items.length ? payLabel(ps) : '';
@@ -1462,7 +1465,7 @@ function renderBoard() {
     d.dataset.stat = it.id;
     d.innerHTML = '<span class="e">' + iconSVG(it.icon) + '</span>' +
       '<span>' + it.name + '</span>' +
-      '<span class="c">' + c + ' <span>سندوتش</span></span>';
+      '<span class="c">' + c + '</span>';
     stats.appendChild(d);
   });
 
@@ -1495,14 +1498,14 @@ function orderText() {
     const items = personItems(p);
     if (!items.length) return;
     any = true;
-    const parts = items.map(i => i.name + ' ×' + i.qty).join('، ');
+    const parts = items.map(i => qtyLabel(i.qty, i.name)).join('، ');
     lines.push(p + ': ' + parts + ' = ' + money(personTotal(p)) + ' ' + CONFIG.currency);
   });
   if (!any) return 'لسه محدش طلب حاجة 🙂';
   lines.push('');
   lines.push('الإجمالي: ' + money(grandTotal()) + ' ' + CONFIG.currency);
   const counts = items.filter(i => itemCount(i.id) > 0)
-    .map(i => i.name + ' ' + itemCount(i.id)).join(' · ');
+    .map(i => qtyLabel(itemCount(i.id), i.name)).join(' · ');
   if (counts) lines.push('الكميات: ' + counts);
   lines.push('عدد السندوتشات: ' + totalSandwiches());
   return lines.join('\n');
@@ -1530,7 +1533,7 @@ function buildPrint() {
   html += '<table><thead><tr><th>الاسم</th><th>الطلب</th><th>الإجمالي</th><th>دفع</th><th>الباقي</th></tr></thead><tbody>';
   rows.forEach(r => {
     html += '<tr><td>' + escapeHtml(r.name) + '</td>' +
-      '<td>' + escapeHtml(r.items.map(i => i.name + ' ×' + i.qty).join('، ')) + '</td>' +
+      '<td>' + escapeHtml(r.items.map(i => qtyLabel(i.qty, i.name)).join('، ')) + '</td>' +
       '<td>' + money(r.total) + '</td>' +
       '<td>' + (r.paid ? money(r.paid) : '—') + '</td>' +
       '<td>' + money(r.rem) + '</td></tr>';
@@ -1538,7 +1541,7 @@ function buildPrint() {
   html += '</tbody></table>';
 
   const counts = items.filter(i => itemCount(i.id) > 0)
-    .map(i => i.name + ' ×' + itemCount(i.id)).join(' · ');
+    .map(i => qtyLabel(itemCount(i.id), i.name)).join(' · ');
 
   html += '<div class="psum">';
   html += '<div>الإجمالي الكلي: <b>' + money(grandTotal()) + ' ' + CONFIG.currency + '</b></div>';
@@ -1604,7 +1607,7 @@ function snapshotText(entry) {
   lines.push('');
   lines.push('الإجمالي: ' + money(entry.grand) + ' ' + CONFIG.currency);
   if (entry.paid != null) lines.push('المدفوع: ' + money(entry.paid) + ' ' + CONFIG.currency + ' — الباقي: ' + money(entry.rem || 0) + ' ' + CONFIG.currency);
-  const counts = entry.itemTotals.filter(i => i.qty > 0).map(i => i.name + ' ' + i.qty).join(' · ');
+  const counts = entry.itemTotals.filter(i => i.qty > 0).map(i => qtyLabel(i.qty, i.name)).join(' · ');
   if (counts) lines.push('الكميات: ' + counts);
   lines.push('عدد السندوتشات: ' + entry.sandwiches);
   return lines.join('\n');
@@ -1620,7 +1623,7 @@ function saveSnapshot() {
     dateLabel: todayStr(),
     timeLabel: clockStr(d).slice(0, 5),
     rows: CONFIG.people
-      .map(p => ({ name: p, items: personItems(p).map(i => i.name + ' ×' + i.qty), total: personTotal(p), paid: paidFor(p), rem: payState(p).rem }))
+      .map(p => ({ name: p, items: personItems(p).map(i => qtyLabel(i.qty, i.name)), total: personTotal(p), paid: paidFor(p), rem: payState(p).rem }))
       .filter(r => r.items.length),
     itemTotals: items.map(it => ({ name: it.name, qty: itemCount(it.id) })),
     grand: grandTotal(),
@@ -1951,7 +1954,7 @@ window.__fatar = {
   priceOf, publishConfig, saveItems, addItem, removeItem, openPrices, closePrices, renderEditor, commitItems,
   saveSnapshot, openArchive, renderArchive, renderArchDetail, get archive() { return archive; },
   buildPrint, printOrder, cancelMine,
-  paidFor, payState, setPaid, grandPaid, grandRemaining, payLabel,
+  paidFor, payState, setPaid, grandPaid, grandRemaining, payLabel, qtyLabel,
   openAddSheet, closeAddSheet, addItemQuick,
   get items() { return items; }
 };
