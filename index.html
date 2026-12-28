@@ -1553,13 +1553,21 @@ function buildPrint() {
     return;
   }
 
-  html += '<table><thead><tr><th>الاسم</th><th>الطلب</th><th>الإجمالي</th><th>دفع</th><th>الباقي</th></tr></thead><tbody>';
+  html += '<table><thead><tr><th>الاسم</th><th>الطلب</th><th>الإجمالي</th><th>دفع</th><th>الباقي عليه</th></tr></thead><tbody>';
   rows.forEach(r => {
+    let remCell;
+    if (r.paid >= r.total) {
+      remCell = '— <span class="pnote">' + (r.over > 0 ? '(دفع زيادة ' + money(r.over) + ')' : '(كامل ✓)') + '</span>';
+    } else if (r.paid > 0) {
+      remCell = money(r.rem);
+    } else {
+      remCell = money(r.rem) + ' <span class="pnote">(لسه مدفعش)</span>';
+    }
     html += '<tr><td>' + escapeHtml(r.name) + '</td>' +
       '<td>' + escapeHtml(r.items.map(i => qtyLabel(i.qty, i.name)).join('، ')) + '</td>' +
       '<td>' + money(r.total) + '</td>' +
       '<td>' + (r.paid ? money(r.paid) : '—') + '</td>' +
-      '<td>' + money(r.rem) + (r.over > 0 ? ' <span class="pnote">(دفع زيادة ' + money(r.over) + ')</span>' : '') + '</td></tr>';
+      '<td>' + remCell + '</td></tr>';
   });
   html += '</tbody></table>';
 
@@ -1568,7 +1576,10 @@ function buildPrint() {
 
   html += '<div class="psum">';
   html += '<div>الإجمالي الكلي: <b>' + money(grandTotal()) + ' ' + CONFIG.currency + '</b></div>';
-  html += '<div>المدفوع: ' + money(grandPaid()) + ' ' + CONFIG.currency + ' — الباقي على الزمايل: ' + money(grandRemaining()) + ' ' + CONFIG.currency + '</div>';
+  html += '<div>المدفوع: ' + money(grandPaid()) + ' ' + CONFIG.currency + ' — ' +
+    (grandRemaining() > 0
+      ? 'الباقي على الزمايل: ' + money(grandRemaining()) + ' ' + CONFIG.currency
+      : 'كل الحسابات مدفوعة ✓') + '</div>';
   if (grandOver() > 0) html += '<div>دفعوا زيادة عن حسابهم: ' + money(grandOver()) + ' ' + CONFIG.currency + '</div>';
   html += '<div>عدد السندوتشات: ' + totalSandwiches() + '</div>';
   html += '<div>عدد الزمايل: ' + orderedCount() + ' من ' + CONFIG.people.length + '</div>';
@@ -1625,12 +1636,22 @@ function snapshotText(entry) {
   lines.push('');
   entry.rows.forEach(r => {
     let line = r.name + ': ' + r.items.join('، ') + ' = ' + money(r.total) + ' ' + CONFIG.currency;
-    if (r.paid) line += ' (دفع ' + money(r.paid) + (r.rem ? ' · باقي ' + money(r.rem) : ' · كامل') + (r.over ? ' · زيادة ' + money(r.over) : '') + ')';
+    if (r.paid) {
+      line += ' (دفع ' + money(r.paid) + ' · ' +
+        (r.rem ? 'باقي ' + money(r.rem) : (r.over ? 'كامل · زيادة ' + money(r.over) : 'كامل')) + ')';
+    } else {
+      line += ' (لسه مدفعش · باقي ' + money(r.total) + ')';
+    }
     lines.push(line);
   });
   lines.push('');
   lines.push('الإجمالي: ' + money(entry.grand) + ' ' + CONFIG.currency);
-  if (entry.paid != null) lines.push('المدفوع: ' + money(entry.paid) + ' ' + CONFIG.currency + ' — الباقي على الزمايل: ' + money(entry.rem || 0) + ' ' + CONFIG.currency);
+  if (entry.paid != null) {
+    lines.push('المدفوع: ' + money(entry.paid) + ' ' + CONFIG.currency + ' — ' +
+      ((entry.rem || 0) > 0
+        ? 'الباقي على الزمايل: ' + money(entry.rem) + ' ' + CONFIG.currency
+        : 'كل الحسابات مدفوعة ✓'));
+  }
   if (entry.over) lines.push('دفعوا زيادة عن حسابهم: ' + money(entry.over) + ' ' + CONFIG.currency);
   const counts = entry.itemTotals.filter(i => i.qty > 0).map(i => qtyLabel(i.qty, i.name)).join(' · ');
   if (counts) lines.push('الكميات: ' + counts);
