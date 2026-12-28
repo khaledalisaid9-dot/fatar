@@ -65,6 +65,9 @@
   .btn--wa{background:#1faa59;color:#fff}
   .btn--danger{background:#fff;color:#b91c1c;box-shadow:inset 0 0 0 1px #f3d3d3}
   .btn--block{width:100%}
+  .ic{width:27px;height:27px;display:block}
+  .hd__logo .ic{width:26px;height:26px}
+  .srow .ic{width:22px;height:22px}
 
   /* ---------- names ---------- */
   .names{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -85,9 +88,6 @@
   .name .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .name .tick{margin-inline-start:auto;width:7px;height:7px;border-radius:50%;background:#22c55e;flex:0 0 auto}
   .name .tick--off{display:none}
-  .ic{width:27px;height:27px;display:block}
-  .hd__logo .ic{width:26px;height:26px}
-  .srow .ic{width:22px;height:22px}
 
   .mini{
     margin-top:14px;display:flex;align-items:center;gap:12px;background:var(--card);
@@ -106,10 +106,17 @@
   /* ---------- menu ---------- */
   .who{
     display:flex;align-items:center;gap:10px;background:#fff7e9;border:1px solid #f3e3c8;
-    border-radius:14px;padding:10px 12px;margin-bottom:14px;font-size:14px;
+    border-radius:14px;padding:10px 12px;margin-bottom:8px;font-size:14px;
   }
   .who b{font-weight:800}
   .who .chg{margin-inline-start:auto;background:none;border:0;font:inherit;font-size:13px;color:var(--accent-dark);font-weight:700;cursor:pointer;padding:4px}
+  .netnote{
+    font-size:11.5px;color:var(--muted);margin:0 2px 14px;display:flex;align-items:center;gap:6px;
+  }
+  .netnote b{font-weight:700}
+  .netnote--ok{color:#15803d}
+  .netnote--bad{color:#b45309}
+  .netnote .dt{width:6px;height:6px;border-radius:50%;background:currentColor;flex:0 0 auto}
   .item{
     display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);
     border-radius:var(--radius);padding:12px 14px;margin-bottom:10px;
@@ -156,9 +163,20 @@
     display:inline-flex;align-items:center;gap:6px;background:none;border:0;font:inherit;font-size:14px;
     font-weight:700;color:var(--accent-dark);cursor:pointer;padding:4px 0;margin-bottom:10px;
   }
-  .board-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+  .board-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
   .board-hd h2{margin:0;font-size:19px;font-weight:800}
+  .board-tools{display:flex;align-items:center;gap:8px}
   .pill{font-size:12px;font-weight:700;color:#166534;background:#e8f6ec;border:1px solid #cbe9d5;border-radius:999px;padding:5px 10px}
+  .icon-btn{
+    width:34px;height:34px;border-radius:11px;background:#fff;border:1px solid var(--line);
+    color:var(--accent-dark);font-size:16px;font-weight:800;cursor:pointer;display:grid;place-items:center;
+  }
+  .icon-btn:active{transform:scale(.94)}
+  .icon-btn.spin{animation:spin .9s linear infinite}
+  .sync{font-size:11.5px;color:var(--muted);margin:0 2px 12px;display:flex;align-items:center;gap:6px}
+  .sync .dt{width:6px;height:6px;border-radius:50%;background:currentColor;flex:0 0 auto}
+  .sync--ok{color:#15803d}
+  .sync--bad{color:#b45309}
   .people{padding:4px 14px}
   .prow{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px dashed var(--line);cursor:pointer;background:none;border-inline:0;border-top:0;width:100%;font:inherit;text-align:right;color:inherit}
   .people .prow:last-child{border-bottom:0}
@@ -194,6 +212,7 @@
     position:fixed;left:50%;bottom:96px;transform:translate(-50%,16px);opacity:0;pointer-events:none;
     background:#1c1917;color:#fff;font-size:13.5px;font-weight:600;padding:10px 16px;border-radius:999px;
     transition:opacity .2s ease, transform .2s ease;z-index:40;box-shadow:0 12px 26px -12px rgba(0,0,0,.6);
+    max-width:86vw;text-align:center;
   }
   .toast.on{opacity:1;transform:translate(-50%,0)}
 
@@ -201,6 +220,7 @@
 
   @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
   @keyframes pop{0%{transform:scale(1)}45%{transform:scale(1.35)}100%{transform:scale(1)}}
+  @keyframes spin{to{transform:rotate(360deg)}}
   @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
   @media (max-width:360px){
     .names{grid-template-columns:1fr}
@@ -245,6 +265,7 @@
         <span>بتطلب باسم</span> <b id="meName"></b>
         <button class="chg" id="btnChange">تغيير</button>
       </div>
+      <p class="netnote" id="netNote" hidden><span class="dt"></span><span id="netNoteTxt"></span></p>
       <div class="sec-title">
         <h2>المنيو</h2>
         <span class="hint">السعر للسندوتش</span>
@@ -258,8 +279,13 @@
       <button class="back" id="btnBack2">‹ رجوع للمنيو</button>
       <div class="board-hd">
         <h2>لوحة الطلبات</h2>
-        <span class="pill" id="boardPill"></span>
+        <div class="board-tools">
+          <span class="pill" id="boardPill"></span>
+          <button class="icon-btn" id="btnRefresh" aria-label="تحديث">↻</button>
+        </div>
       </div>
+      <p class="sync" id="syncLine"><span class="dt"></span><span id="syncTxt">بيتحدّث…</span></p>
+
       <div class="card people" id="boardList"></div>
 
       <div class="sec-title" style="margin-top:18px"><h2>إجمالي كل صنف</h2></div>
@@ -280,7 +306,7 @@
           <button class="btn btn--ghost" id="btnCopy">انسخ</button>
           <button class="btn btn--wa" id="btnWa">واتساب</button>
         </div>
-        <button class="btn btn--danger btn--block" id="btnReset">مسح كل الطلبات</button>
+        <button class="btn btn--danger btn--block" id="btnReset" hidden>تصفير الفطار</button>
       </div>
       <div class="foot">دوس على أى اسم عشان تعدل طلبه</div>
     </section>
@@ -306,6 +332,12 @@
 const CONFIG = {
   title: 'سيستم الفطار',
   currency: 'جنيه',
+  adminName: 'خالد على',
+  sync: {
+    base: 'https://kvdb.io',
+    bucket: 'UAb2CANUcybkLNZWhpKxYY',
+    prefix: 'fatar-'
+  },
   items: [
     { id: 'foul',    name: 'فول',   price: 20, icon: 'foul' },
     { id: 'taameya', name: 'طعمية', price: 15, icon: 'taameya' },
@@ -343,14 +375,18 @@ const ICONS = {
     + '<ellipse cx="24" cy="31" rx="8.4" ry="3.6" fill="#ffe1ad"/></svg>'
 };
 function iconSVG(name) { return ICONS[name] || ICONS.plate; }
-
 /* ============================================================ */
 
-const KEY_ORDERS = 'fatar:orders:v1';
+const KEY_STATE = 'fatar:state:v2';
+const KEY_LEGACY = 'fatar:orders:v1';
 const KEY_ME = 'fatar:me:v1';
 const MAX_QTY = 30;
+const PUSH_DELAY = 1200;
+const REFRESH_MS = 5000;
+const FETCH_TIMEOUT = 7000;
 
 const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.prototype.slice.call(r.querySelectorAll(s));
 
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -358,39 +394,98 @@ const store = {
   del(k) { try { localStorage.removeItem(k); } catch (e) {} }
 };
 
-let orders = {};
+let state = { orders: {}, stamps: {} };   // orders: person -> {itemId: qty}   stamps: person -> iso
 let me = null;
+let remote = {};      // person -> {items:{itemId:qty}, at:number}
+let net = 'idle';     // idle | ok | offline | denied
+let lastSync = null;
+let pending = {};     // person -> true (not sent yet)
+const pushTimers = {};
+let refreshTimer = null;
+let refreshing = false;
 
+/* ---------------- state ---------------- */
 function loadState() {
-  try {
-    const raw = store.get(KEY_ORDERS);
-    const parsed = raw ? JSON.parse(raw) : {};
-    orders = (parsed && typeof parsed === 'object') ? parsed : {};
-  } catch (e) { orders = {}; }
+  let raw = store.get(KEY_STATE);
+  if (raw) {
+    try {
+      const p = JSON.parse(raw);
+      if (p && typeof p === 'object') {
+        state.orders = (p.orders && typeof p.orders === 'object') ? p.orders : {};
+        state.stamps = (p.stamps && typeof p.stamps === 'object') ? p.stamps : {};
+      }
+    } catch (e) { state = { orders: {}, stamps: {} }; }
+  } else {
+    const legacy = store.get(KEY_LEGACY);
+    if (legacy) {
+      try {
+        const o = JSON.parse(legacy);
+        if (o && typeof o === 'object') {
+          state.orders = o;
+          state.stamps = {};
+          persist();
+        }
+      } catch (e) {}
+    }
+  }
   const m = store.get(KEY_ME);
   me = (m && CONFIG.people.indexOf(m) !== -1) ? m : null;
 }
 
-function persist() { store.set(KEY_ORDERS, JSON.stringify(orders)); }
+function persist() { store.set(KEY_STATE, JSON.stringify(state)); }
 
-function qtyOf(person, itemId) {
-  const p = orders[person];
-  return (p && p[itemId]) ? p[itemId] : 0;
+/* ---------------- items & totals ---------------- */
+function keyFor(person) {
+  const i = CONFIG.people.indexOf(person);
+  return i === -1 ? null : CONFIG.sync.prefix + (i + 1);
+}
+
+function itemsToNames(items) {
+  const out = {};
+  CONFIG.items.forEach(it => { out[it.name] = (items && items[it.id]) || 0; });
+  return out;
+}
+
+function namesToItems(obj) {
+  const out = {};
+  if (!obj || typeof obj !== 'object') return out;
+  CONFIG.items.forEach(it => {
+    const q = Number(obj[it.name]);
+    if (q > 0) out[it.id] = Math.min(MAX_QTY, Math.round(q));
+  });
+  return out;
+}
+
+function localItems(person) { return state.orders[person] || {}; }
+
+function localStamp(person) {
+  const s = state.stamps[person];
+  const t = s ? Date.parse(s) : NaN;
+  return isNaN(t) ? 0 : t;
+}
+
+/* الأحدث بيكسب: لو الجهاز عدّل الطلب بعد آخر مزامنة، المحلى هو الصح */
+function itemsFor(person) {
+  const l = localItems(person);
+  const r = remote[person];
+  if (!r) return l;
+  if (localStamp(person) >= (r.at || 0)) return l;
+  return r.items || {};
 }
 
 function setQty(person, itemId, q) {
   if (!person) return;
   q = Math.max(0, Math.min(MAX_QTY, Math.round(q) || 0));
-  if (!orders[person]) orders[person] = {};
-  if (q === 0) delete orders[person][itemId];
-  else orders[person][itemId] = q;
-  const left = Object.keys(orders[person]);
-  if (!left.length) delete orders[person];
+  if (!state.orders[person]) state.orders[person] = {};
+  if (q === 0) delete state.orders[person][itemId];
+  else state.orders[person][itemId] = q;
+  state.stamps[person] = new Date().toISOString();
   persist();
+  schedulePush(person);
 }
 
 function personItems(person) {
-  const p = orders[person] || {};
+  const p = itemsFor(person);
   return CONFIG.items.filter(i => p[i.id] > 0).map(i => ({ ...i, qty: p[i.id] }));
 }
 
@@ -403,7 +498,7 @@ function personCount(person) {
 }
 
 function itemCount(itemId) {
-  return CONFIG.people.reduce((s, p) => s + qtyOf(p, itemId), 0);
+  return CONFIG.people.reduce((s, p) => s + (itemsFor(p)[itemId] || 0), 0);
 }
 
 function grandTotal() {
@@ -420,6 +515,161 @@ function orderedCount() {
 
 function money(n) { return Number(n).toLocaleString('en-US'); }
 
+function initials(name) {
+  const parts = String(name).trim().split(/\s+/).map(w => w.replace(/^ال/, '')).filter(Boolean);
+  if (!parts.length) return '؟';
+  if (parts.length === 1) return parts[0].slice(0, 1);
+  return parts[0].slice(0, 1) + ' ' + parts[1].slice(0, 1);
+}
+
+function todayStr() {
+  const d = new Date();
+  return d.getDate() + '/' + (d.getMonth() + 1) + '/' + d.getFullYear();
+}
+
+function clockStr(d) {
+  const p = n => String(n).padStart(2, '0');
+  return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+
+/* ---------------- sync ---------------- */
+function urlFor(person) {
+  return CONFIG.sync.base + '/' + CONFIG.sync.bucket + '/' + keyFor(person);
+}
+
+function fetchJSON(url, opts) {
+  const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), FETCH_TIMEOUT) : null;
+  const o = Object.assign({}, opts || {});
+  if (ctl) o.signal = ctl.signal;
+  return fetch(url, o).then(res => { if (timer) clearTimeout(timer); return res; },
+    err => { if (timer) clearTimeout(timer); throw err; });
+}
+
+function setNet(v) {
+  net = v;
+  updateStatus();
+}
+
+function pushPerson(person) {
+  const key = keyFor(person);
+  if (!key) return Promise.resolve();
+  const items = itemsFor(person);
+  const at = state.stamps[person] || new Date().toISOString();
+  const body = JSON.stringify({
+    name: person,
+    items: itemsToNames(items),
+    total: personTotal(person),
+    at: at
+  });
+  pending[person] = true;
+  return fetchJSON(urlFor(person), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+    body: body
+  }).then(res => {
+    if (!res.ok) throw new Error('http ' + res.status);
+    delete pending[person];
+    remote[person] = { items: items, at: Date.parse(at) || Date.now() };
+    setNet('ok');
+  }).catch(err => {
+    const aborted = err && (err.name === 'AbortError' || err.name === 'TypeError');
+    setNet(aborted ? 'offline' : 'denied');
+  });
+}
+
+function schedulePush(person) {
+  clearTimeout(pushTimers[person]);
+  pushTimers[person] = setTimeout(() => { pushPerson(person); }, PUSH_DELAY);
+}
+
+function flushPending() {
+  const who = Object.keys(pending);
+  if (!who.length) return Promise.resolve();
+  return Promise.all(who.map(p => pushPerson(p)));
+}
+
+function pullAll() {
+  if (refreshing) return Promise.resolve();
+  refreshing = true;
+  setSyncBusy(true);
+  const jobs = CONFIG.people.map(person => {
+    return fetchJSON(urlFor(person), { cache: 'no-store' }).then(res => {
+      if (res.status === 404) return { person: person, data: null };
+      if (!res.ok) throw new Error('http ' + res.status);
+      return res.text().then(txt => {
+        if (!txt || !txt.trim()) return { person: person, data: null };
+        let data = null;
+        try { data = JSON.parse(txt); } catch (e) { data = null; }
+        return { person: person, data: data };
+      });
+    }).then(r => r, err => ({ error: err }));
+  });
+
+  return Promise.all(jobs).then(results => {
+    let failed = 0, httpFail = 0;
+    const next = {};
+    results.forEach(r => {
+      if (!r || r.error) { failed++; return; }
+      if (!r.data) return;
+      const at = Date.parse(r.data.at || '');
+      next[r.person] = {
+        items: namesToItems(r.data.items),
+        at: isNaN(at) ? 0 : at
+      };
+    });
+    if (failed === results.length) {
+      setNet('offline');
+    } else if (failed) {
+      setNet('offline');
+    } else {
+      remote = next;
+      lastSync = new Date();
+      setNet('ok');
+    }
+    refreshing = false;
+    setSyncBusy(false);
+    renderCurrent();
+  }).catch(() => {
+    refreshing = false;
+    setSyncBusy(false);
+    setNet('offline');
+  });
+}
+
+function setSyncBusy(on) {
+  const b = $('#btnRefresh');
+  if (b) b.classList.toggle('spin', !!on);
+}
+
+function startAutoRefresh() {
+  if (refreshTimer) clearInterval(refreshTimer);
+  refreshTimer = setInterval(() => {
+    const boardOpen = !$('#scr-board').hidden;
+    if (!boardOpen) return;
+    if (document.hidden) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) { setNet('offline'); return; }
+    pullAll();
+  }, REFRESH_MS);
+}
+
+/* ---------------- screens ---------------- */
+function show(id) {
+  ['scr-name', 'scr-menu', 'scr-board'].forEach(s => {
+    const el = document.getElementById(s);
+    if (el) el.hidden = (s !== id);
+  });
+  $('#bar').hidden = (id !== 'scr-menu');
+  window.scrollTo(0, 0);
+}
+
+function renderCurrent() {
+  if (!$('#scr-board').hidden) renderBoard();
+  else if (!$('#scr-menu').hidden) renderMenu();
+  else renderNames();
+}
+
+/* ---------------- header / status ---------------- */
 function updateHeader() {
   $('#hdDate').textContent = todayStr();
   $('#hdWho').textContent = orderedCount() + ' من ' + CONFIG.people.length + ' طلبوا';
@@ -434,26 +684,41 @@ function updateHeader() {
   }
 }
 
-function initials(name) {
-  const parts = String(name).trim().split(/\s+/).map(w => w.replace(/^ال/, '')).filter(Boolean);
-  if (!parts.length) return '؟';
-  if (parts.length === 1) return parts[0].slice(0, 1);
-  return parts[0].slice(0, 1) + ' ' + parts[1].slice(0, 1);
-}
+function updateStatus() {
+  const note = $('#netNote');
+  const noteTxt = $('#netNoteTxt');
+  if (note && noteTxt) {
+    if (net === 'ok') {
+      note.hidden = false; note.className = 'netnote netnote--ok';
+      noteTxt.textContent = 'طلبك متسجل ومتزامن ✓';
+    } else if (net === 'offline') {
+      note.hidden = false; note.className = 'netnote netnote--bad';
+      noteTxt.textContent = 'مش متصل — طلبك محفوظ على جهازك وهيتزامن لما النت يرجع';
+    } else if (net === 'denied') {
+      note.hidden = false; note.className = 'netnote netnote--bad';
+      noteTxt.textContent = 'المزامنة متوقفة دلوقتي — طلبك محفوظ على جهازك';
+    } else {
+      note.hidden = true;
+    }
+  }
 
-function todayStr() {
-  const d = new Date();
-  return d.getDate() + '/' + (d.getMonth() + 1) + '/' + d.getFullYear();
-}
-
-/* ---------------- screens ---------------- */
-function show(id) {
-  ['scr-name', 'scr-menu', 'scr-board'].forEach(s => {
-    const el = document.getElementById(s);
-    if (el) el.hidden = (s !== id);
-  });
-  $('#bar').hidden = (id !== 'scr-menu');
-  window.scrollTo(0, 0);
+  const line = $('#syncLine');
+  const txt = $('#syncTxt');
+  if (line && txt) {
+    if (net === 'ok') {
+      line.className = 'sync sync--ok';
+      txt.textContent = 'متزامن' + (lastSync ? ' · آخر تحديث ' + clockStr(lastSync) : '');
+    } else if (net === 'offline') {
+      line.className = 'sync sync--bad';
+      txt.textContent = 'مش متصل — الطلبات بتتحدث لما النت يرجع';
+    } else if (net === 'denied') {
+      line.className = 'sync sync--bad';
+      txt.textContent = 'المزامنة متوقفة — السيرفر رافض الكتابة دلوقتي';
+    } else {
+      line.className = 'sync';
+      txt.textContent = 'بيتحدّث…';
+    }
+  }
 }
 
 /* ---------------- render: names ---------------- */
@@ -471,20 +736,20 @@ function renderNames() {
       '<span class="av">' + initials(p) + '</span>' +
       '<span class="nm">' + p + '</span>' +
       '<span class="tick' + (has ? '' : ' tick--off') + '"></span>';
-    b.addEventListener('click', () => pickPerson(p));
     grid.appendChild(b);
   });
   $('#hdLogo').innerHTML = iconSVG('plate');
   updateHeader();
+  updateStatus();
 }
 
 /* ---------------- render: menu ---------------- */
 function renderMenu() {
   $('#meName').textContent = me || '';
-  updateHeader();
   const list = $('#menuList');
   list.innerHTML = '';
   CONFIG.items.forEach((it, idx) => {
+    const q = itemsFor(me)[it.id] || 0;
     const row = document.createElement('div');
     row.className = 'item';
     row.style.setProperty('--i', idx);
@@ -497,13 +762,19 @@ function renderMenu() {
       '</div>' +
       '<div class="stepper">' +
         '<button type="button" data-act="plus" aria-label="أكتر">+</button>' +
-        '<span class="q" data-qty>' + qtyOf(me, it.id) + '</span>' +
+        '<span class="q" data-qty>' + q + '</span>' +
         '<button type="button" data-act="minus" aria-label="أقل">−</button>' +
       '</div>';
     list.appendChild(row);
   });
+  $$('.item').forEach(row => {
+    const q = itemsFor(me)[row.dataset.item] || 0;
+    row.querySelector('[data-act="minus"]').disabled = q === 0;
+    row.querySelector('[data-act="plus"]').disabled = q >= MAX_QTY;
+  });
   updateBar();
   updateHeader();
+  updateStatus();
 }
 
 function updateBar() {
@@ -536,7 +807,7 @@ function renderBoard() {
         '<span class="prow__items">' + summary + '</span>' +
       '</span>' +
       '<span class="prow__total">' + (items.length ? money(personTotal(p)) + ' <span>جنيه</span>' : '—') + '</span>';
-    row.addEventListener('click', () => { pickPerson(p); show('scr-menu'); renderMenu(); });
+    row.addEventListener('click', () => { pickPerson(p); });
     list.appendChild(row);
   });
 
@@ -557,6 +828,8 @@ function renderBoard() {
   $('#grandNum').textContent = money(grandTotal());
   $('#grandSub').textContent = totalSandwiches() + ' سندوتش · ' + orderedCount() + ' من ' + CONFIG.people.length + ' زميل';
   $('#boardPill').textContent = orderedCount() + ' من ' + CONFIG.people.length + ' طلبوا';
+  $('#btnReset').hidden = (me !== CONFIG.adminName);
+  updateStatus();
 
   const pre = $('#orderText');
   pre.hidden = true;
@@ -593,7 +866,7 @@ function toast(msg) {
   t.textContent = msg;
   t.classList.add('on');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('on'), 2200);
+  toastTimer = setTimeout(() => t.classList.remove('on'), 2400);
 }
 
 /* ---------------- actions ---------------- */
@@ -605,18 +878,19 @@ function pickPerson(p) {
 }
 
 function step(delta, itemId) {
-  const q = qtyOf(me, itemId) + delta;
+  const q = (itemsFor(me)[itemId] || 0) + delta;
   setQty(me, itemId, q);
   const row = document.querySelector('.item[data-item="' + itemId + '"]');
   if (row) {
     const qEl = row.querySelector('[data-qty]');
-    qEl.textContent = qtyOf(me, itemId);
+    qEl.textContent = itemsFor(me)[itemId] || 0;
     popQty(qEl);
-    row.querySelector('[data-act="minus"]').disabled = qtyOf(me, itemId) === 0;
-    row.querySelector('[data-act="plus"]').disabled = qtyOf(me, itemId) >= MAX_QTY;
+    row.querySelector('[data-act="minus"]').disabled = (itemsFor(me)[itemId] || 0) === 0;
+    row.querySelector('[data-act="plus"]').disabled = (itemsFor(me)[itemId] || 0) >= MAX_QTY;
   }
   updateBar();
   updateHeader();
+  setNet('idle');
 }
 
 async function copyText(text) {
@@ -639,6 +913,27 @@ async function copyText(text) {
   } catch (e) { return false; }
 }
 
+function resetAll() {
+  if (!confirm('تصفير الفطار؟ هيمسح طلبات كل الزمايل من السيرفر ومن الجهاز.')) return;
+  const btn = $('#btnReset');
+  btn.disabled = true;
+  btn.textContent = 'بيتصفّر…';
+  const jobs = CONFIG.people.map(p => fetchJSON(urlFor(p), { method: 'DELETE' })
+    .then(() => true, () => false));
+  Promise.all(jobs).then(() => {
+    state = { orders: {}, stamps: {} };
+    persist();
+    remote = {};
+    pending = {};
+    lastSync = new Date();
+    setNet('ok');
+    btn.disabled = false;
+    btn.textContent = 'تصفير الفطار';
+    renderBoard();
+    toast('اتصفّر — يوم جديد');
+  });
+}
+
 function wire() {
   $('#nameGrid').addEventListener('click', e => {
     const b = e.target.closest('.name');
@@ -652,13 +947,18 @@ function wire() {
     step(b.dataset.act === 'plus' ? 1 : -1, row.dataset.item);
   });
 
-  $('#miniBtn').addEventListener('click', () => { renderBoard(); show('scr-board'); });
   $('#btnBack').addEventListener('click', () => { renderNames(); show('scr-name'); });
   $('#btnChange').addEventListener('click', () => { renderNames(); show('scr-name'); });
-  $('#btnBoard').addEventListener('click', () => { renderBoard(); show('scr-board'); });
+  $('#miniBtn').addEventListener('click', () => openBoard());
+  $('#btnBoard').addEventListener('click', () => openBoard());
   $('#btnBack2').addEventListener('click', () => {
     if (!me) { renderNames(); show('scr-name'); return; }
     renderMenu(); show('scr-menu');
+  });
+
+  $('#btnRefresh').addEventListener('click', () => {
+    if (refreshing) return;
+    pullAll().then(() => toast('اتحدّث'));
   });
 
   $('#btnText').addEventListener('click', () => {
@@ -678,13 +978,19 @@ function wire() {
     window.open(url, '_blank');
   });
 
-  $('#btnReset').addEventListener('click', () => {
-    if (!confirm('متأكد تمسح كل الطلبات؟')) return;
-    orders = {};
-    persist();
-    renderBoard();
-    toast('اتمسحت');
+  $('#btnReset').addEventListener('click', resetAll);
+
+  window.addEventListener('online', () => { flushPending().then(() => pullAll()); });
+  window.addEventListener('offline', () => setNet('offline'));
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !$('#scr-board').hidden) pullAll();
   });
+}
+
+function openBoard() {
+  renderBoard();
+  show('scr-board');
+  pullAll();
 }
 
 function boot() {
@@ -692,6 +998,9 @@ function boot() {
   renderNames();
   if (me) { renderMenu(); show('scr-menu'); } else { show('scr-name'); }
   wire();
+  startAutoRefresh();
+  updateStatus();
+  pullAll();
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
@@ -701,8 +1010,15 @@ boot();
 
 /* للاختبار */
 window.__fatar = {
-  CONFIG, get orders() { return orders; }, setQty, qtyOf, personTotal, itemCount,
-  grandTotal, totalSandwiches, orderedCount, orderText, pickPerson, step, renderBoard, renderNames
+  CONFIG, ICONS,
+  get orders() { return state.orders; },
+  get state() { return state; },
+  get remote() { return remote; },
+  get net() { return net; },
+  get pending() { return pending; },
+  setQty, itemsFor, personTotal, itemCount, grandTotal, totalSandwiches, orderedCount,
+  orderText, pickPerson, step, renderBoard, renderNames, renderMenu, openBoard,
+  pullAll, pushPerson, resetAll, itemsToNames, namesToItems, keyFor
 };
 </script>
 </body>
