@@ -160,6 +160,11 @@
   .paytot{margin-top:10px;padding:12px 14px;display:flex;flex-direction:column;gap:6px}
   .paytot__row{display:flex;align-items:center;font-size:13px;color:#5b544d}
   .paytot__row b{margin-inline-start:auto;font-size:14.5px;font-variant-numeric:tabular-nums;color:var(--ink)}
+  .paytot__title{font-size:12px;font-weight:800;color:var(--muted);margin-bottom:2px}
+  .paytot__row--rem b{color:#b45309}
+  .paytot__row--over b{color:#1d4ed8}
+  .paytot__row--ok b{color:#15803d;font-size:13px}
+  .paytot__total{margin-top:4px;padding-top:8px;border-top:1px dashed var(--line);font-size:12.5px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}
   .prow__pay{display:block;font-size:11px;font-weight:600;color:var(--muted);margin-top:2px}
 
   /* ---------- bar ---------- */
@@ -291,6 +296,8 @@
     #printArea th,#printArea td{border:1px solid #999;padding:5pt 7pt;text-align:right;vertical-align:top}
     #printArea th{background:#f1f1f1}
     #printArea .psum{margin-top:10pt;font-size:11.5pt;line-height:1.9}
+    #printArea .psum__total{margin-top:6pt;font-size:12pt;font-weight:800}
+    #printArea .pline--rem{font-weight:700}
     #printArea .pempty{font-size:12pt;color:#555}
     #printArea .pcredit{margin-top:14pt;font-size:10.5pt;color:#555;text-align:left}
     #printArea .pnote{font-size:9.5pt;color:#666}
@@ -395,9 +402,9 @@
       </div>
 
       <div class="card paytot" id="payTot">
-        <div class="paytot__row"><span>مدفوع</span><b id="payTotPaid">0 جنيه</b></div>
-        <div class="paytot__row"><span>الباقي على الزمايل</span><b id="payTotRem">0 جنيه</b></div>
-        <div class="paytot__row" id="payTotOverRow" hidden><span>ليهم عندنا</span><b id="payTotOver">0 جنيه</b></div>
+        <div class="paytot__title">الحسابات</div>
+        <div id="payTotList"></div>
+        <div class="paytot__total" id="payTotTotal">الإجمالي 0 جنيه · مدفوع 0 جنيه</div>
       </div>
 
       <div class="actions">
@@ -779,6 +786,27 @@ function grandOver() {
 /* الصافي اللي لسه محتاجين نجمعه بعد ما نحسب اللي ليهم */
 function grandNet() {
   return grandRemaining() - grandOver();
+}
+
+/* قايمة الحسابات بالأسماء: اللي عليه الأول، وبعده اللي ليه، وبعده اللي حسابه كامل */
+function payRoll() {
+  const rows = [];
+  CONFIG.people.forEach(p => {
+    const st = payState(p);
+    if (st.total <= 0) return;
+    if (st.rem > 0) rows.push({ name: p, kind: 'rem', amount: st.rem });
+    else if (st.over > 0) rows.push({ name: p, kind: 'over', amount: st.over });
+    else rows.push({ name: p, kind: 'ok', amount: 0 });
+  });
+  const rank = { rem: 0, over: 1, ok: 2 };
+  rows.sort((a, b) => (rank[a.kind] - rank[b.kind]) || (b.amount - a.amount) || a.name.localeCompare(b.name));
+  return rows;
+}
+
+function payRowText(r) {
+  if (r.kind === 'rem') return r.name + ' عليه ' + money(r.amount) + ' ' + CONFIG.currency;
+  if (r.kind === 'over') return r.name + ' ليه ' + money(r.amount) + ' ' + CONFIG.currency;
+  return r.name + ' حسابه كامل ✓';
 }
 
 function netLabel(net) {
@@ -1545,13 +1573,20 @@ function renderBoard() {
   const pt = $('#payTot');
   if (pt) {
     pt.hidden = orderedCount() === 0;
-    $('#payTotPaid').textContent = money(grandPaid()) + ' ' + CONFIG.currency;
-    $('#payTotRem').textContent = money(grandRemaining()) + ' ' + CONFIG.currency;
-    const ovRow = $('#payTotOverRow');
-    if (ovRow) {
-      ovRow.hidden = grandOver() <= 0;
-      $('#payTotOver').textContent = money(grandOver()) + ' ' + CONFIG.currency;
+    const list = $('#payTotList');
+    if (list) {
+      list.innerHTML = '';
+      payRoll().forEach(r => {
+        const d = document.createElement('div');
+        d.className = 'paytot__row paytot__row--' + r.kind;
+        d.innerHTML = '<span>' + escapeHtml(r.kind === 'ok' ? r.name : r.name + (r.kind === 'rem' ? ' عليه' : ' ليه')) + '</span>' +
+          '<b>' + (r.kind === 'ok' ? 'حسابه كامل ✓' : money(r.amount) + ' ' + CONFIG.currency) + '</b>';
+        list.appendChild(d);
+      });
     }
+    const tot = $('#payTotTotal');
+    if (tot) tot.textContent = 'الإجمالي ' + money(grandTotal()) + ' ' + CONFIG.currency +
+      ' · مدفوع ' + money(grandPaid()) + ' ' + CONFIG.currency;
   }
   $('#btnReset').hidden = false;
   $('#btnPrices').hidden = (me !== CONFIG.adminName);
@@ -1629,13 +1664,9 @@ function buildPrint() {
     .map(i => qtyLabel(itemCount(i.id), i.name)).join(' · ');
 
   html += '<div class="psum">';
-  html += '<div>الإجمالي الكلي: <b>' + money(grandTotal()) + ' ' + CONFIG.currency + '</b></div>';
-  html += '<div>المدفوع فعلًا: ' + money(grandPaid()) + ' ' + CONFIG.currency + ' (إجمالي الطلبات ' + money(grandTotal()) + ')</div>';
-  html += '<div>' + (grandRemaining() > 0
-    ? 'الباقي على الزمايل: ' + money(grandRemaining()) + ' ' + CONFIG.currency
-    : 'كل الحسابات مدفوعة ✓') + '</div>';
-  if (grandOver() > 0) html += '<div>ليهم عندنا: ' + money(grandOver()) + ' ' + CONFIG.currency + '</div>';
-  if (grandRemaining() > 0 && grandOver() > 0) html += '<div>بعد المقاصة: ' + netLabel(grandNet()) + '</div>';
+  payRoll().forEach(r => { html += '<div class="pline pline--' + r.kind + '">' + escapeHtml(payRowText(r)) + '</div>'; });
+  html += '<div class="psum__total">الإجمالي: <b>' + money(grandTotal()) + ' ' + CONFIG.currency +
+    '</b> · المدفوع فعلًا: <b>' + money(grandPaid()) + ' ' + CONFIG.currency + '</b></div>';
   html += '<div>عدد السندوتشات: ' + totalSandwiches() + '</div>';
   if (totalDrinks() > 0) html += '<div>عدد المشروبات: ' + totalDrinks() + '</div>';
   html += '<div>عدد الزمايل: ' + orderedCount() + ' من ' + CONFIG.people.length + '</div>';
@@ -1704,15 +1735,9 @@ function snapshotText(entry) {
     lines.push(line);
   });
   lines.push('');
-  lines.push('الإجمالي: ' + money(entry.grand) + ' ' + CONFIG.currency);
-  if (entry.paid != null) {
-    lines.push('المدفوع فعلًا: ' + money(entry.paid) + ' ' + CONFIG.currency + ' (إجمالي الطلبات ' + money(entry.grand) + ')');
-    lines.push((entry.rem || 0) > 0
-      ? 'الباقي على الزمايل: ' + money(entry.rem) + ' ' + CONFIG.currency
-      : 'كل الحسابات مدفوعة ✓');
-  }
-  if (entry.over) lines.push('ليهم عندنا: ' + money(entry.over) + ' ' + CONFIG.currency);
-  if ((entry.rem || 0) > 0 && entry.over) lines.push('بعد المقاصة: ' + netLabel(entry.rem - entry.over));
+  (entry.roll || []).forEach(t => lines.push(t));
+  lines.push('الإجمالي: ' + money(entry.grand) + ' ' + CONFIG.currency +
+    ' · المدفوع فعلًا: ' + money(entry.paid != null ? entry.paid : entry.grand) + ' ' + CONFIG.currency);
   const counts = entry.itemTotals.filter(i => i.qty > 0).map(i => qtyLabel(i.qty, i.name)).join(' · ');
   if (counts) lines.push('الكميات: ' + counts);
   lines.push('عدد السندوتشات: ' + entry.sandwiches);
@@ -1737,6 +1762,7 @@ function saveSnapshot() {
     paid: grandPaid(),
     rem: grandRemaining(),
     over: grandOver(),
+    roll: payRoll().map(payRowText),
     sandwiches: totalSandwiches(),
     drinks: totalDrinks(),
     people: orderedCount()
@@ -2067,7 +2093,7 @@ window.__fatar = {
   saveSnapshot, openArchive, renderArchive, renderArchDetail, get archive() { return archive; },
   buildPrint, printOrder, cancelMine,
   paidFor, payState, setPaid, grandPaid, grandRemaining, grandOver, grandNet, netLabel,
-  isDrink, personSandwiches, personDrinks, totalDrinks, toggleDrink, payLabel, qtyLabel,
+  isDrink, personSandwiches, personDrinks, totalDrinks, toggleDrink, payRoll, payRowText, payLabel, qtyLabel,
   openAddSheet, closeAddSheet, addItemQuick,
   get items() { return items; }
 };
