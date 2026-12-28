@@ -145,7 +145,10 @@
   .stepper .q.pop{animation:pop .22s ease}
 
   /* ---------- payment ---------- */
-  .pay{padding:12px 14px;margin:0 0 14px}
+  .pay{padding:12px 14px;margin:14px 0 0}
+  .pay__who{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);margin-bottom:10px}
+  .pay__who b{color:var(--ink);font-size:13.5px}
+  .pay__chg{margin-inline-start:auto;background:none;border:0;font:inherit;font-size:12.5px;font-weight:700;color:var(--accent-dark);cursor:pointer;padding:2px 4px}
   .pay__row{display:flex;align-items:center;gap:10px}
   .pay__lab{font-size:14px;font-weight:700}
   .pay__row input{
@@ -327,6 +330,15 @@
       </div>
       <div class="names" id="nameGrid"></div>
       <button class="btn btn--ghost btn--block addbtn" id="btnAddQuick">+ زود حاجة للفطار</button>
+      <div class="card pay" id="payCard" hidden>
+        <div class="pay__who">بتطلب باسم <b id="payWho">—</b><button class="pay__chg" id="payChange">تغيير</button></div>
+        <div class="pay__row">
+          <span class="pay__lab">دفعت كام؟</span>
+          <input id="payInput" type="number" inputmode="numeric" min="0" max="99999" step="1" placeholder="0">
+          <span class="pay__cur">جنيه</span>
+        </div>
+        <div class="pay__rem" id="payRem">—</div>
+      </div>
       <div class="mini" id="mini" hidden>
         <div class="mini__txt">
           <div class="mini__lab">إجمالي الفطار لحد دلوقتي</div>
@@ -345,14 +357,6 @@
         <button class="chg" id="btnChange">تغيير</button>
       </div>
       <p class="netnote" id="netNote" hidden><span class="dt"></span><span id="netNoteTxt"></span></p>
-      <div class="card pay" id="payCard">
-        <div class="pay__row">
-          <span class="pay__lab">الباقي عليك كام؟</span>
-          <input id="payInput" type="number" inputmode="numeric" min="0" max="99999" step="1" placeholder="0">
-          <span class="pay__cur">جنيه</span>
-        </div>
-        <div class="pay__rem" id="payRem">اكتب اللي فاضل عليك</div>
-      </div>
       <div class="sec-title">
         <h2>المنيو</h2>
         <button class="chip-btn chip-btn--lg" id="btnPricesMenu" hidden>الأسعار والبنود</button>
@@ -550,6 +554,7 @@ const store = {
 
 let state = { orders: {}, stamps: {}, paid: {}, pendingReset: false, items: null, itemsAt: null, prices: null, pricesAt: null, pendingConfig: false };
 let me = null;
+let payWho = null;      // الاسم المحفوظ على الجهاز — كارت الدفع فى الشاشة الرئيسية
 let remote = {};          // person -> {items:{itemId:qty}, at:number(ms)}
 let items = CONFIG.items.map(i => ({ ...i }));   // المنيو الحالى (بنود + أسعار)
 let localItemsAt = 0;      // آخر تعديل من الجهاز ده
@@ -639,6 +644,8 @@ function loadState() {
 
   /* كل مرة بيفتح اللينك بيبدأ من الصفحة الرئيسية (شاشة الأسماء) */
   me = null;
+  const stored = store.get(KEY_ME);
+  payWho = (stored && CONFIG.people.indexOf(stored) !== -1) ? stored : null;
 }
 
 function persist() { store.set(KEY_STATE, JSON.stringify(state)); }
@@ -770,20 +777,6 @@ function grandOver() {
 }
 
 let payTimer = null;
-
-/* الخانة بتسأل عن «الباقي»، والمحسوب هو المدفوع = الإجمالي − الباقي */
-function remainingFor(person) {
-  const ps = payState(person);
-  return ps.rem;
-}
-
-function setRemaining(person, r) {
-  if (!person) return;
-  const total = personTotal(person);
-  r = Math.max(0, Math.min(99999, Math.round(Number(r) || 0)));
-  if (r > total) r = total;              /* مينفعش يبقى عليه أكتر من إجمالي طلبه */
-  setPaid(person, Math.max(0, total - r));
-}
 
 function setPaid(person, v) {
   if (!person) return;
@@ -1362,6 +1355,7 @@ function renderNames() {
     grid.appendChild(b);
   });
   $('#hdLogo').innerHTML = iconSVG('plate');
+  updatePay();
   updateHeader();
   updateStatus();
 }
@@ -1421,28 +1415,30 @@ function updateBar() {
 function updatePay() {
   const card = $('#payCard');
   if (!card) return;
-  card.hidden = !me;
-  if (!me) return;
-  const ps = payState(me);
+  const who = (payWho && CONFIG.people.indexOf(payWho) !== -1) ? payWho : null;
+  card.hidden = !who;
+  if (!who) return;
+  $('#payWho').textContent = who;
+  const ps = payState(who);
   const inp = $('#payInput');
   if (inp) {
     inp.disabled = !ps.total;
-    if (document.activeElement !== inp) inp.value = ps.total ? ps.rem : '';
+    if (document.activeElement !== inp) inp.value = ps.paid ? ps.paid : '';
   }
   const rem = $('#payRem');
   if (!rem) return;
   if (!ps.total) {
     rem.className = 'pay__rem';
-    rem.textContent = 'اطلب الأول عشان يتحسبلك الباقي';
+    rem.textContent = 'مفيش طلب عليك لسه — اطلب الأول';
   } else if (ps.rem === 0) {
     rem.className = 'pay__rem pay__rem--ok';
-    rem.textContent = 'دفعت حسابك كامل ✓';
+    rem.textContent = 'عليك 0 جنيه · حسابك كامل ✓';
   } else if (ps.paid > 0) {
     rem.className = 'pay__rem';
-    rem.textContent = 'دفعت ' + money(ps.paid) + ' ' + CONFIG.currency + ' · الباقي عليك ' + money(ps.rem);
+    rem.textContent = 'عليك ' + money(ps.rem) + ' ' + CONFIG.currency + ' · دفعت ' + money(ps.paid);
   } else {
     rem.className = 'pay__rem';
-    rem.textContent = 'لسه مدفعتش · الباقي عليك ' + money(ps.rem) + ' ' + CONFIG.currency;
+    rem.textContent = 'عليك ' + money(ps.rem) + ' ' + CONFIG.currency + ' · لسه مدفعتش';
   }
 }
 
@@ -1800,6 +1796,7 @@ function toast(msg) {
 /* ---------------- actions ---------------- */
 function pickPerson(p) {
   me = p;
+  payWho = p;
   store.set(KEY_ME, p);
   renderMenu();
   show('scr-menu');
@@ -1918,14 +1915,19 @@ function wire() {
   $('#addPrice').addEventListener('keydown', e => { if (e.key === 'Enter') addItemQuick(); });
   $('#payInput').addEventListener('input', () => {
     clearTimeout(payTimer);
-    payTimer = setTimeout(() => { setRemaining(me, $('#payInput').value); }, 700);
+    payTimer = setTimeout(() => { setPaid(payWho, $('#payInput').value); }, 700);
   });
   $('#payInput').addEventListener('blur', () => {
     clearTimeout(payTimer);
-    if (!me) return;
-    setRemaining(me, $('#payInput').value);
-    const ps = payState(me);
-    if (ps.total) toast(ps.rem === 0 ? 'اتحفظ ✓ حسابك كامل' : 'اتحفظ ✓ الباقي عليك ' + money(ps.rem));
+    if (!payWho) return;
+    setPaid(payWho, $('#payInput').value);
+    const ps = payState(payWho);
+    if (ps.total) toast(ps.rem === 0 ? 'اتحفظ ✓ حسابك كامل' : 'اتحفظ ✓ عليك ' + money(ps.rem) + ' ' + CONFIG.currency);
+  });
+  $('#payChange').addEventListener('click', () => {
+    payWho = null;
+    store.del(KEY_ME);
+    updatePay();
   });
   $('#btnCancelMine').addEventListener('click', cancelMine);
   $('#btnCancelAllMenu').addEventListener('click', resetAll);
@@ -2005,7 +2007,8 @@ window.__fatar = {
   priceOf, publishConfig, saveItems, addItem, removeItem, openPrices, closePrices, renderEditor, commitItems,
   saveSnapshot, openArchive, renderArchive, renderArchDetail, get archive() { return archive; },
   buildPrint, printOrder, cancelMine,
-  paidFor, payState, setPaid, setRemaining, remainingFor, grandPaid, grandRemaining, grandOver, payLabel, qtyLabel,
+  paidFor, payState, setPaid, grandPaid, grandRemaining, grandOver, payLabel, qtyLabel,
+  get payWho() { return payWho; },
   openAddSheet, closeAddSheet, addItemQuick,
   get items() { return items; }
 };
