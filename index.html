@@ -207,6 +207,33 @@
     font-size:13px;line-height:1.7;color:#3f3a35;margin-top:10px;font-family:inherit;
   }
 
+  /* ---------- price sheet ---------- */
+  .sheet{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end;justify-content:center}
+  .sheet__bg{position:absolute;inset:0;background:rgba(28,25,23,.45)}
+  .sheet__card{
+    position:relative;width:100%;max-width:620px;background:var(--bg);border-radius:22px 22px 0 0;
+    padding:16px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -20px 40px -20px rgba(0,0,0,.45);
+    animation:slideup .22s ease both;
+  }
+  .sheet__hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
+  .sheet__hd h3{margin:0;font-size:17px;font-weight:800}
+  .sheet__hint{margin:0 0 12px;font-size:12px;color:var(--muted)}
+  .prow-input{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:8px}
+  .prow-input .ic{width:24px;height:24px}
+  .prow-input .pi__name{font-size:14.5px;font-weight:700}
+  .prow-input input{
+    margin-inline-start:auto;width:88px;text-align:center;font:inherit;font-weight:800;font-size:16px;
+    border:1px solid var(--line);border-radius:10px;padding:8px;background:#fff;color:var(--ink);
+    font-variant-numeric:tabular-nums;
+  }
+  .prow-input .pi__cur{font-size:12px;color:var(--muted)}
+  .sheet__foot{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:14px}
+  .chip-btn{
+    background:#fff;border:1px solid var(--line);color:var(--accent-dark);border-radius:11px;
+    padding:7px 10px;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer;
+  }
+  .chip-btn:active{transform:scale(.96)}
+
   /* ---------- toast ---------- */
   .toast{
     position:fixed;left:50%;bottom:96px;transform:translate(-50%,16px);opacity:0;pointer-events:none;
@@ -221,6 +248,7 @@
   @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
   @keyframes pop{0%{transform:scale(1)}45%{transform:scale(1.35)}100%{transform:scale(1)}}
   @keyframes spin{to{transform:rotate(360deg)}}
+  @keyframes slideup{from{transform:translateY(20px);opacity:.5}to{transform:none;opacity:1}}
   @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
   @media (max-width:360px){
     .names{grid-template-columns:1fr}
@@ -281,6 +309,7 @@
         <h2>لوحة الطلبات</h2>
         <div class="board-tools">
           <span class="pill" id="boardPill"></span>
+          <button class="chip-btn" id="btnPrices" hidden>الأسعار</button>
           <button class="icon-btn" id="btnRefresh" aria-label="تحديث">↻</button>
         </div>
       </div>
@@ -320,6 +349,22 @@
       <div class="bar__val"><span id="barTotal">0</span><small>جنيه</small></div>
     </div>
     <button class="bar__btn" id="btnBoard">لوحة الطلبات</button>
+  </div>
+</div>
+
+<div class="sheet" id="priceSheet" hidden>
+  <div class="sheet__bg" id="priceBg"></div>
+  <div class="sheet__card">
+    <div class="sheet__hd">
+      <h3>الأسعار</h3>
+      <button class="icon-btn" id="priceClose" aria-label="إغلاق">✕</button>
+    </div>
+    <p class="sheet__hint">سعر السندوتش الواحد. لما تحفظ، السعر الجديد بيوصل لكل الأجهزة.</p>
+    <div id="priceRows"></div>
+    <div class="sheet__foot">
+      <button class="btn btn--ghost" id="priceCancel">إلغاء</button>
+      <button class="btn btn--primary" id="priceSave">حفظ الأسعار</button>
+    </div>
   </div>
 </div>
 
@@ -395,9 +440,13 @@ const store = {
   del(k) { try { localStorage.removeItem(k); } catch (e) {} }
 };
 
-let state = { orders: {}, stamps: {}, pendingReset: false };
+let state = { orders: {}, stamps: {}, pendingReset: false, prices: null, pricesAt: null, pendingConfig: false };
 let me = null;
 let remote = {};          // person -> {items:{itemId:qty}, at:number(ms)}
+let localPrices = null;   // itemId -> سعر (نسخة الجهاز)
+let localPricesAt = 0;
+let remotePrices = null;  // itemId -> سعر (آخر رسالة config)
+let remotePricesAt = 0;
 let resetAt = 0;          // آخر تصفير (وقت السيرفر بالمللى)
 let readState = 'idle';   // idle | ok | offline
 let writeState = {};      // person -> pending | ok | offline | denied
@@ -428,8 +477,11 @@ function loadState() {
         state.orders = (p.orders && typeof p.orders === 'object') ? p.orders : {};
         state.stamps = (p.stamps && typeof p.stamps === 'object') ? p.stamps : {};
         state.pendingReset = !!p.pendingReset;
+        state.prices = (p.prices && typeof p.prices === 'object') ? p.prices : null;
+        state.pricesAt = p.pricesAt || null;
+        state.pendingConfig = !!p.pendingConfig;
       }
-    } catch (e) { state = { orders: {}, stamps: {}, pendingReset: false }; }
+    } catch (e) { state = { orders: {}, stamps: {}, pendingReset: false, prices: null, pricesAt: null, pendingConfig: false }; }
   } else {
     const legacy = store.get(KEY_LEGACY);
     if (legacy) {
@@ -460,6 +512,9 @@ function loadState() {
   });
   persist();
 
+  localPrices = state.prices || null;
+  localPricesAt = state.pricesAt ? (Date.parse(state.pricesAt) || 0) : 0;
+
   const m = store.get(KEY_ME);
   me = (m && CONFIG.people.indexOf(m) !== -1) ? m : null;
 }
@@ -467,6 +522,32 @@ function loadState() {
 function persist() { store.set(KEY_STATE, JSON.stringify(state)); }
 
 /* ---------------- items & totals ---------------- */
+function namesToPrices(obj) {
+  const out = {};
+  if (!obj || typeof obj !== 'object') return out;
+  CONFIG.items.forEach(it => {
+    if (obj[it.name] != null) {
+      const v = Number(obj[it.name]);
+      if (isFinite(v)) out[it.id] = Math.max(0, Math.min(9999, Math.round(v)));
+    }
+  });
+  return out;
+}
+
+function pricesToNames(obj) {
+  const out = {};
+  CONFIG.items.forEach(it => { out[it.name] = (obj && obj[it.id] != null) ? obj[it.id] : priceOf(it.id); });
+  return out;
+}
+
+function priceOf(itemId) {
+  const base = (CONFIG.items.filter(i => i.id === itemId)[0] || {}).price || 0;
+  if (localPricesAt >= remotePricesAt && localPrices && localPrices[itemId] != null) return localPrices[itemId];
+  if (remotePrices && remotePrices[itemId] != null) return remotePrices[itemId];
+  if (localPrices && localPrices[itemId] != null) return localPrices[itemId];
+  return base;
+}
+
 function itemsToNames(items) {
   const out = {};
   CONFIG.items.forEach(it => { out[it.name] = (items && items[it.id]) || 0; });
@@ -515,7 +596,7 @@ function setQty(person, itemId, q) {
 
 function personItems(person) {
   const p = itemsFor(person);
-  return CONFIG.items.filter(i => p[i.id] > 0).map(i => ({ ...i, qty: p[i.id] }));
+  return CONFIG.items.filter(i => p[i.id] > 0).map(i => ({ ...i, price: priceOf(i.id), qty: p[i.id] }));
 }
 
 function personTotal(person) {
@@ -587,6 +668,15 @@ function syncHealth() {
 function applyPayload(payload, serverTimeMs) {
   if (!payload || typeof payload !== 'object') return;
   const st = Number(serverTimeMs) || 0;
+
+  if (payload.type === 'config') {
+    const cat = Date.parse(payload.at || '') || st || 0;
+    if (cat >= remotePricesAt) {
+      remotePrices = namesToPrices(payload.prices);
+      remotePricesAt = cat;
+    }
+    return;
+  }
 
   if (payload.reset) {
     if (st > resetAt) {
@@ -775,6 +865,76 @@ function flushPending() {
   return Promise.all(who.map(p => publishPerson(p)));
 }
 
+function publishPrices(prices) {
+  const payload = { type: 'config', prices: pricesToNames(prices), at: new Date().toISOString() };
+  return fetchJSON(topicUrl(''), {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+    body: JSON.stringify(payload)
+  }).then(res => {
+    if (!res.ok) throw new Error('http ' + res.status);
+    return res.json().then(m => m, () => null).then(m => {
+      const st = (m && m.time) ? m.time * 1000 : (Date.parse(payload.at) || Date.now());
+      state.pendingConfig = false;
+      state.pricesAt = new Date(st).toISOString();
+      persist();
+      localPricesAt = st;
+      remotePrices = Object.assign({}, prices);
+      remotePricesAt = st;
+      return true;
+    });
+  }).catch(() => {
+    state.pendingConfig = true;
+    persist();
+    return false;
+  });
+}
+
+function renderPriceRows() {
+  const box = $('#priceRows');
+  if (!box) return;
+  box.innerHTML = '';
+  CONFIG.items.forEach(it => {
+    const lab = document.createElement('label');
+    lab.className = 'prow-input';
+    lab.innerHTML =
+      iconSVG(it.icon) +
+      '<span class="pi__name">' + it.name + '</span>' +
+      '<input type="number" inputmode="numeric" min="0" max="9999" step="1" data-price="' + it.id + '" value="' + priceOf(it.id) + '">' +
+      '<span class="pi__cur">' + CONFIG.currency + '</span>';
+    box.appendChild(lab);
+  });
+}
+
+function openPrices() {
+  renderPriceRows();
+  $('#priceSheet').hidden = false;
+}
+
+function closePrices() {
+  $('#priceSheet').hidden = true;
+}
+
+function savePrices() {
+  const prices = {};
+  $$('#priceRows input').forEach(inp => {
+    let v = Number(inp.value);
+    if (!isFinite(v) || v < 0) v = 0;
+    prices[inp.dataset.price] = Math.min(9999, Math.round(v));
+  });
+  localPrices = prices;
+  localPricesAt = Date.now();
+  state.prices = prices;
+  state.pricesAt = new Date(localPricesAt).toISOString();
+  persist();
+  closePrices();
+  renderCurrent();
+  publishPrices(prices).then(ok => {
+    renderCurrent();
+    toast(ok ? 'الأسعار اتغيرت للكل ✓' : 'اتحفظت على جهازك — هتتزامن لما النت يرجع');
+  });
+}
+
 function publishReset() {
   const payload = { reset: true, at: new Date().toISOString() };
   return fetchJSON(topicUrl(''), {
@@ -908,7 +1068,7 @@ function renderMenu() {
       '<div class="item__emoji">' + iconSVG(it.icon) + '</div>' +
       '<div class="item__info">' +
         '<div class="item__name">' + it.name + '</div>' +
-        '<div class="item__price">' + money(it.price) + ' ' + CONFIG.currency + ' للسندوتش</div>' +
+        '<div class="item__price">' + money(priceOf(it.id)) + ' ' + CONFIG.currency + ' للسندوتش</div>' +
       '</div>' +
       '<div class="stepper">' +
         '<button type="button" data-act="plus" aria-label="أكتر">+</button>' +
@@ -979,6 +1139,7 @@ function renderBoard() {
   $('#grandSub').textContent = totalSandwiches() + ' سندوتش · ' + orderedCount() + ' من ' + CONFIG.people.length + ' زميل';
   $('#boardPill').textContent = orderedCount() + ' من ' + CONFIG.people.length + ' طلبوا';
   $('#btnReset').hidden = (me !== CONFIG.adminName);
+  $('#btnPrices').hidden = (me !== CONFIG.adminName);
   updateStatus();
 
   const pre = $('#orderText');
@@ -1126,6 +1287,11 @@ function wire() {
   });
 
   $('#btnReset').addEventListener('click', resetAll);
+  $('#btnPrices').addEventListener('click', openPrices);
+  $('#priceClose').addEventListener('click', closePrices);
+  $('#priceCancel').addEventListener('click', closePrices);
+  $('#priceBg').addEventListener('click', closePrices);
+  $('#priceSave').addEventListener('click', savePrices);
 
   window.addEventListener('online', () => { flushPending().then(() => pollOnce()); });
   window.addEventListener('offline', () => { readState = 'offline'; updateStatus(); });
@@ -1154,6 +1320,7 @@ function boot() {
   pollOnce().then(() => {
     startStream();
     if (state.pendingReset) publishReset();
+    if (state.pendingConfig && localPrices) publishPrices(localPrices);
   });
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
@@ -1172,10 +1339,12 @@ window.__fatar = {
   get net() { return syncHealth(); },
   get readState() { return readState; },
   get writeState() { return writeState; },
+  get prices() { return { local: localPrices, localAt: localPricesAt, remote: remotePrices, remoteAt: remotePricesAt }; },
   setQty, itemsFor, personTotal, itemCount, grandTotal, totalSandwiches, orderedCount,
   orderText, pickPerson, step, renderBoard, renderNames, renderMenu, openBoard,
   pollOnce, publishPerson, publishReset, resetAll, applyPayload, syncHealth,
-  startStream, stopStream, itemsToNames, namesToItems
+  startStream, stopStream, itemsToNames, namesToItems,
+  priceOf, publishPrices, savePrices, openPrices, closePrices, renderPriceRows
 };
 
 </script>
