@@ -104,6 +104,7 @@
     border-radius:12px;padding:10px 14px;font:inherit;font-size:13px;font-weight:800;cursor:pointer;flex:0 0 auto;
   }
   .mini__btn:active{transform:scale(.97)}
+  .addbtn{margin-top:12px;border-style:dashed;border-color:#e6d3b6;background:#fffaf2;color:var(--accent-dark);font-size:13.5px;padding:11px 14px}
 
   /* ---------- menu ---------- */
   .who{
@@ -142,6 +143,23 @@
   .stepper button:disabled{opacity:.35;cursor:default}
   .stepper .q{min-width:30px;text-align:center;font-weight:800;font-size:16px;font-variant-numeric:tabular-nums}
   .stepper .q.pop{animation:pop .22s ease}
+
+  /* ---------- payment ---------- */
+  .pay{padding:12px 14px;margin:0 0 14px}
+  .pay__row{display:flex;align-items:center;gap:10px}
+  .pay__lab{font-size:14px;font-weight:700}
+  .pay__row input{
+    margin-inline-start:auto;width:96px;text-align:center;font:inherit;font-weight:800;font-size:16px;
+    border:1px solid var(--line);border-radius:11px;padding:9px;background:#fff;color:var(--ink);
+    font-variant-numeric:tabular-nums;
+  }
+  .pay__cur{font-size:12px;color:var(--muted)}
+  .pay__rem{margin-top:8px;font-size:12.5px;font-weight:700;color:var(--accent-dark)}
+  .pay__rem--ok{color:var(--green)}
+  .paytot{margin-top:10px;padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+  .paytot__row{display:flex;align-items:center;font-size:13px;color:#5b544d}
+  .paytot__row b{margin-inline-start:auto;font-size:14.5px;font-variant-numeric:tabular-nums;color:var(--ink)}
+  .prow__pay{display:block;font-size:11px;font-weight:600;color:var(--muted);margin-top:2px}
 
   /* ---------- bar ---------- */
   .bar{
@@ -307,6 +325,7 @@
         <span class="hint">دوس على اسمك واطلب</span>
       </div>
       <div class="names" id="nameGrid"></div>
+      <button class="btn btn--ghost btn--block addbtn" id="btnAddQuick">+ زود حاجة للفطار</button>
       <div class="mini" id="mini" hidden>
         <div class="mini__txt">
           <div class="mini__lab">إجمالي الفطار لحد دلوقتي</div>
@@ -325,6 +344,14 @@
         <button class="chg" id="btnChange">تغيير</button>
       </div>
       <p class="netnote" id="netNote" hidden><span class="dt"></span><span id="netNoteTxt"></span></p>
+      <div class="card pay" id="payCard">
+        <div class="pay__row">
+          <span class="pay__lab">دفعت كام؟</span>
+          <input id="payInput" type="number" inputmode="numeric" min="0" max="99999" step="1" placeholder="0">
+          <span class="pay__cur">جنيه</span>
+        </div>
+        <div class="pay__rem" id="payRem">الباقي عليك: 0 جنيه</div>
+      </div>
       <div class="sec-title">
         <h2>المنيو</h2>
         <button class="chip-btn chip-btn--lg" id="btnPricesMenu" hidden>الأسعار والبنود</button>
@@ -361,6 +388,11 @@
           <div class="sub" id="grandSub"></div>
         </div>
         <div class="num"><span id="grandNum">0</span><span>جنيه</span></div>
+      </div>
+
+      <div class="card paytot" id="payTot">
+        <div class="paytot__row"><span>مدفوع</span><b id="payTotPaid">0 جنيه</b></div>
+        <div class="paytot__row"><span>الباقي على الزمايل</span><b id="payTotRem">0 جنيه</b></div>
       </div>
 
       <div class="actions">
@@ -401,6 +433,27 @@
       <div class="bar__val"><span id="barTotal">0</span><small>جنيه</small></div>
     </div>
     <button class="bar__btn" id="btnBoard">لوحة الطلبات</button>
+  </div>
+</div>
+
+<div class="sheet" id="addSheet" hidden>
+  <div class="sheet__bg" id="addBg"></div>
+  <div class="sheet__card">
+    <div class="sheet__hd">
+      <h3>زود حاجة للفطار</h3>
+      <button class="icon-btn" id="addClose" aria-label="إغلاق">✕</button>
+    </div>
+    <p class="sheet__hint">اكتب اسم الأكلة وسعرها، وهتظهر للكل في المنيو.</p>
+    <div class="erow erow--add">
+      <button type="button" class="eicon" id="addIconBtn" title="تغيير الأيقونة"></button>
+      <input class="ename" type="text" maxlength="24" id="addName" placeholder="اسم الأكلة">
+      <input class="eprice" type="number" inputmode="numeric" min="0" max="9999" step="1" id="addPrice" placeholder="السعر">
+      <span class="ecur">جنيه</span>
+    </div>
+    <div class="sheet__foot">
+      <button class="btn btn--ghost" id="addCancel">إلغاء</button>
+      <button class="btn btn--primary" id="addSave">ضيف للكل</button>
+    </div>
   </div>
 </div>
 
@@ -494,7 +547,7 @@ const store = {
   del(k) { try { localStorage.removeItem(k); } catch (e) {} }
 };
 
-let state = { orders: {}, stamps: {}, pendingReset: false, items: null, itemsAt: null, prices: null, pricesAt: null, pendingConfig: false };
+let state = { orders: {}, stamps: {}, paid: {}, pendingReset: false, items: null, itemsAt: null, prices: null, pricesAt: null, pendingConfig: false };
 let me = null;
 let remote = {};          // person -> {items:{itemId:qty}, at:number(ms)}
 let items = CONFIG.items.map(i => ({ ...i }));   // المنيو الحالى (بنود + أسعار)
@@ -530,12 +583,15 @@ function loadState() {
       if (p && typeof p === 'object') {
         state.orders = (p.orders && typeof p.orders === 'object') ? p.orders : {};
         state.stamps = (p.stamps && typeof p.stamps === 'object') ? p.stamps : {};
+        state.paid = (p.paid && typeof p.paid === 'object') ? p.paid : {};
         state.pendingReset = !!p.pendingReset;
         state.prices = (p.prices && typeof p.prices === 'object') ? p.prices : null;
         state.pricesAt = p.pricesAt || null;
+        state.items = Array.isArray(p.items) ? p.items : null;
+        state.itemsAt = p.itemsAt || null;
         state.pendingConfig = !!p.pendingConfig;
       }
-    } catch (e) { state = { orders: {}, stamps: {}, pendingReset: false, prices: null, pricesAt: null, pendingConfig: false }; }
+    } catch (e) { state = { orders: {}, stamps: {}, paid: {}, pendingReset: false, prices: null, pricesAt: null, pendingConfig: false }; }
   } else {
     const legacy = store.get(KEY_LEGACY);
     if (legacy) {
@@ -559,10 +615,14 @@ function loadState() {
     if (isNaN(d.getTime()) || dayKey(d) !== today) {
       delete state.stamps[p];
       delete state.orders[p];
+      delete state.paid[p];
     }
   });
   Object.keys(state.orders).forEach(p => {
     if (!state.stamps[p]) delete state.orders[p];
+  });
+  Object.keys(state.paid).forEach(p => {
+    if (!state.stamps[p]) delete state.paid[p];
   });
   persist();
 
@@ -680,6 +740,53 @@ function personTotal(person) {
   return personItems(person).reduce((s, i) => s + i.qty * i.price, 0);
 }
 
+/* ---------------- المدفوع ---------------- */
+function paidFor(person) {
+  const r = remote[person];
+  const l = state.paid[person];
+  if (r && r.paid != null && localStamp(person) < (r.at || 0)) return r.paid;
+  if (l != null) return l;
+  return (r && r.paid != null) ? r.paid : 0;
+}
+
+function payState(person) {
+  const total = personTotal(person);
+  const paid = paidFor(person);
+  return { total: total, paid: paid, rem: Math.max(0, total - paid), over: Math.max(0, paid - total) };
+}
+
+function grandPaid() {
+  return CONFIG.people.reduce((s, p) => s + Math.min(paidFor(p), personTotal(p)), 0);
+}
+
+function grandRemaining() {
+  return CONFIG.people.reduce((s, p) => s + payState(p).rem, 0);
+}
+
+let payTimer = null;
+function setPaid(person, v) {
+  if (!person) return;
+  v = Math.max(0, Math.min(99999, Math.round(Number(v) || 0)));
+  /* عشان تعديل المدفوع ميمسحش أصناف الطلب */
+  if (!state.orders[person]) state.orders[person] = Object.assign({}, itemsFor(person));
+  state.paid[person] = v;
+  state.stamps[person] = new Date().toISOString();
+  writeState[person] = 'pending';
+  persist();
+  schedulePush(person);
+  updateStatus();
+  updatePay();
+  updateHeader();
+}
+
+function payLabel(ps) {
+  if (!ps.total) return '';
+  if (ps.over > 0) return 'دفع ' + money(ps.paid) + ' · زيادة ' + money(ps.over);
+  if (ps.rem === 0) return 'دفع ' + money(ps.paid) + ' · كامل ✓';
+  if (ps.paid > 0) return 'دفع ' + money(ps.paid) + ' · باقي ' + money(ps.rem);
+  return 'لسه مدفعش · باقي ' + money(ps.rem);
+}
+
 function personCount(person) {
   return personItems(person).reduce((s, i) => s + i.qty, 0);
 }
@@ -776,13 +883,16 @@ function applyPayload(payload, serverTimeMs) {
   const at = Date.parse(payload.at || '') || st || 0;
   const cur = remote[name];
   if (cur && cur.at > at) return;
-  remote[name] = { items: namesToItems(payload.items), at: at };
+  let paid = null;
+  if (payload.paid != null) paid = Math.max(0, Math.min(99999, Math.round(Number(payload.paid) || 0)));
+  else if (cur && cur.paid != null) paid = cur.paid;   /* جهاز قديم مش بيبعت المدفوع — محذفهوش */
+  remote[name] = { items: namesToItems(payload.items), at: at, paid: paid };
 }
 
 function dropStaleLocal() {
   let changed = false;
   Object.keys(state.stamps).forEach(p => {
-    if (localStamp(p) < resetAt) { delete state.stamps[p]; delete state.orders[p]; changed = true; }
+    if (localStamp(p) < resetAt) { delete state.stamps[p]; delete state.orders[p]; delete state.paid[p]; changed = true; }
   });
   if (changed) persist();
 }
@@ -911,6 +1021,7 @@ function publishPerson(person) {
     name: person,
     items: itemsToNames(itemsFor(person)),
     total: personTotal(person),
+    paid: paidFor(person),
     at: at
   };
   pending[person] = true;
@@ -1084,6 +1195,36 @@ function cycleIcon(row) {
   row.querySelector('.eicon').innerHTML = iconSVG(next);
 }
 
+/* ---------- إضافة بند سريعة من الشاشة الرئيسية (متاحة للكل) ---------- */
+let quickIcon = 'plate';
+
+function openAddSheet() {
+  quickIcon = 'plate';
+  const n = $('#addName');
+  const p = $('#addPrice');
+  const ic = $('#addIconBtn');
+  if (n) n.value = '';
+  if (p) p.value = '';
+  if (ic) ic.innerHTML = iconSVG(quickIcon);
+  $('#addSheet').hidden = false;
+  setTimeout(() => { if (n) n.focus(); }, 140);
+}
+
+function closeAddSheet() { $('#addSheet').hidden = true; }
+
+function addItemQuick() {
+  const name = ($('#addName').value || '').trim().slice(0, 24);
+  const priceRaw = $('#addPrice').value;
+  if (!name) { toast('اكتب اسم الأكلة'); $('#addName').focus(); return; }
+  if (items.some(it => it.name === name)) { toast('فيه بند بالاسم ده'); return; }
+  if (priceRaw === '' || !isFinite(Number(priceRaw))) { toast('اكتب السعر'); $('#addPrice').focus(); return; }
+  if (items.length >= MAX_ITEMS) { toast('الحد الأقصى ' + MAX_ITEMS + ' بند'); return; }
+  const next = items.map(it => ({ id: it.id, name: it.name, price: it.price, icon: it.icon }));
+  next.push({ id: 'itm' + Date.now().toString(36), name: name, price: priceRaw, icon: quickIcon });
+  closeAddSheet();
+  commitItems(next, 'اتضاف «' + name + '» للكل ✓');
+}
+
 function publishReset() {
   const payload = { reset: true, at: new Date().toISOString() };
   return fetchJSON(topicUrl(''), {
@@ -1242,6 +1383,7 @@ function renderMenu() {
   const ch = $('#cancelAllHint');
   if (ca) ca.hidden = false;
   if (ch) ch.hidden = false;
+  updatePay();
   updateBar();
   updateHeader();
   updateStatus();
@@ -1251,6 +1393,31 @@ function updateBar() {
   $('#barTotal').textContent = money(personTotal(me));
   const cm = $('#btnCancelMine');
   if (cm) cm.hidden = !(me && personItems(me).length);
+}
+
+function updatePay() {
+  const card = $('#payCard');
+  if (!card) return;
+  card.hidden = !me;
+  if (!me) return;
+  const ps = payState(me);
+  const inp = $('#payInput');
+  if (inp && document.activeElement !== inp) inp.value = ps.paid ? ps.paid : '';
+  const rem = $('#payRem');
+  if (!rem) return;
+  if (!ps.total) {
+    rem.className = 'pay__rem';
+    rem.textContent = 'اطلب الأول عشان يتحسبلك الباقي';
+  } else if (ps.over > 0) {
+    rem.className = 'pay__rem';
+    rem.textContent = 'دفعت زيادة ' + money(ps.over) + ' ' + CONFIG.currency;
+  } else if (ps.rem === 0) {
+    rem.className = 'pay__rem pay__rem--ok';
+    rem.textContent = 'حسابك كامل ✓';
+  } else {
+    rem.className = 'pay__rem';
+    rem.textContent = 'الباقي عليك: ' + money(ps.rem) + ' ' + CONFIG.currency;
+  }
 }
 
 function popQty(el) {
@@ -1272,13 +1439,16 @@ function renderBoard() {
     const summary = items.length
       ? items.map(i => i.name + ' ×' + i.qty).join(' · ')
       : 'لسه مطلبش';
+    const ps = payState(p);
+    const payTxt = items.length ? payLabel(ps) : '';
     row.innerHTML =
       '<span class="prow__av">' + initials(p) + '</span>' +
       '<span class="prow__body">' +
         '<span class="prow__name">' + p + '</span>' +
         '<span class="prow__items">' + summary + '</span>' +
       '</span>' +
-      '<span class="prow__total">' + (items.length ? money(personTotal(p)) + ' <span>جنيه</span>' : '—') + '</span>';
+      '<span class="prow__total">' + (items.length ? money(personTotal(p)) + ' <span>جنيه</span>' : '—') +
+        (payTxt ? '<small class="prow__pay">' + payTxt + '</small>' : '') + '</span>';
     row.addEventListener('click', () => { pickPerson(p); });
     list.appendChild(row);
   });
@@ -1300,6 +1470,12 @@ function renderBoard() {
   $('#grandNum').textContent = money(grandTotal());
   $('#grandSub').textContent = totalSandwiches() + ' سندوتش · ' + orderedCount() + ' من ' + CONFIG.people.length + ' زميل';
   $('#boardPill').textContent = orderedCount() + ' من ' + CONFIG.people.length + ' طلبوا';
+  const pt = $('#payTot');
+  if (pt) {
+    pt.hidden = orderedCount() === 0;
+    $('#payTotPaid').textContent = money(grandPaid()) + ' ' + CONFIG.currency;
+    $('#payTotRem').textContent = money(grandRemaining()) + ' ' + CONFIG.currency;
+  }
   $('#btnReset').hidden = false;
   $('#btnPrices').hidden = (me !== CONFIG.adminName);
   updateStatus();
@@ -1338,7 +1514,7 @@ function buildPrint() {
   if (!area) return;
   const d = new Date();
   const rows = CONFIG.people
-    .map(p => ({ name: p, items: personItems(p), total: personTotal(p) }))
+    .map(p => ({ name: p, items: personItems(p), total: personTotal(p), paid: paidFor(p), rem: payState(p).rem }))
     .filter(r => r.items.length);
 
   let html = '<h1>أوردر الفطار</h1>';
@@ -1351,11 +1527,13 @@ function buildPrint() {
     return;
   }
 
-  html += '<table><thead><tr><th>الاسم</th><th>الطلب</th><th>الإجمالي</th></tr></thead><tbody>';
+  html += '<table><thead><tr><th>الاسم</th><th>الطلب</th><th>الإجمالي</th><th>دفع</th><th>الباقي</th></tr></thead><tbody>';
   rows.forEach(r => {
     html += '<tr><td>' + escapeHtml(r.name) + '</td>' +
       '<td>' + escapeHtml(r.items.map(i => i.name + ' ×' + i.qty).join('، ')) + '</td>' +
-      '<td>' + money(r.total) + '</td></tr>';
+      '<td>' + money(r.total) + '</td>' +
+      '<td>' + (r.paid ? money(r.paid) : '—') + '</td>' +
+      '<td>' + money(r.rem) + '</td></tr>';
   });
   html += '</tbody></table>';
 
@@ -1364,6 +1542,7 @@ function buildPrint() {
 
   html += '<div class="psum">';
   html += '<div>الإجمالي الكلي: <b>' + money(grandTotal()) + ' ' + CONFIG.currency + '</b></div>';
+  html += '<div>المدفوع: ' + money(grandPaid()) + ' ' + CONFIG.currency + ' — الباقي: ' + money(grandRemaining()) + ' ' + CONFIG.currency + '</div>';
   html += '<div>عدد السندوتشات: ' + totalSandwiches() + '</div>';
   html += '<div>عدد الزمايل: ' + orderedCount() + ' من ' + CONFIG.people.length + '</div>';
   if (counts) html += '<div>الكميات: ' + escapeHtml(counts) + '</div>';
@@ -1384,6 +1563,7 @@ function cancelMine() {
   if (!personItems(me).length) { toast('مفيش طلب تلغيه'); return; }
   if (!confirm('تلغي طلبك كله؟')) return;
   state.orders[me] = {};
+  delete state.paid[me];
   state.stamps[me] = new Date().toISOString();
   writeState[me] = 'pending';
   persist();
@@ -1417,10 +1597,13 @@ function snapshotText(entry) {
   lines.push('🍽️ أوردر الفطار — ' + entry.dateLabel + ' — ' + entry.timeLabel);
   lines.push('');
   entry.rows.forEach(r => {
-    lines.push(r.name + ': ' + r.items.join('، ') + ' = ' + money(r.total) + ' ' + CONFIG.currency);
+    let line = r.name + ': ' + r.items.join('، ') + ' = ' + money(r.total) + ' ' + CONFIG.currency;
+    if (r.paid) line += ' (دفع ' + money(r.paid) + (r.rem ? ' · باقي ' + money(r.rem) : ' · كامل') + ')';
+    lines.push(line);
   });
   lines.push('');
   lines.push('الإجمالي: ' + money(entry.grand) + ' ' + CONFIG.currency);
+  if (entry.paid != null) lines.push('المدفوع: ' + money(entry.paid) + ' ' + CONFIG.currency + ' — الباقي: ' + money(entry.rem || 0) + ' ' + CONFIG.currency);
   const counts = entry.itemTotals.filter(i => i.qty > 0).map(i => i.name + ' ' + i.qty).join(' · ');
   if (counts) lines.push('الكميات: ' + counts);
   lines.push('عدد السندوتشات: ' + entry.sandwiches);
@@ -1437,10 +1620,12 @@ function saveSnapshot() {
     dateLabel: todayStr(),
     timeLabel: clockStr(d).slice(0, 5),
     rows: CONFIG.people
-      .map(p => ({ name: p, items: personItems(p).map(i => i.name + ' ×' + i.qty), total: personTotal(p) }))
+      .map(p => ({ name: p, items: personItems(p).map(i => i.name + ' ×' + i.qty), total: personTotal(p), paid: paidFor(p), rem: payState(p).rem }))
       .filter(r => r.items.length),
     itemTotals: items.map(it => ({ name: it.name, qty: itemCount(it.id) })),
     grand: grandTotal(),
+    paid: grandPaid(),
+    rem: grandRemaining(),
     sandwiches: totalSandwiches(),
     people: orderedCount()
   };
@@ -1612,6 +1797,7 @@ function resetAll() {
   btn.textContent = 'بيتصفّر…';
   state.orders = {};
   state.stamps = {};
+  state.paid = {};
   persist();
   remote = {};
   pending = {};
@@ -1669,6 +1855,24 @@ function wire() {
   });
 
   $('#btnPrint').addEventListener('click', printOrder);
+  $('#btnAddQuick').addEventListener('click', openAddSheet);
+  $('#addClose').addEventListener('click', closeAddSheet);
+  $('#addCancel').addEventListener('click', closeAddSheet);
+  $('#addBg').addEventListener('click', closeAddSheet);
+  $('#addSave').addEventListener('click', addItemQuick);
+  $('#addIconBtn').addEventListener('click', () => {
+    quickIcon = ICON_KEYS[(ICON_KEYS.indexOf(quickIcon) + 1) % ICON_KEYS.length];
+    $('#addIconBtn').innerHTML = iconSVG(quickIcon);
+  });
+  $('#addPrice').addEventListener('keydown', e => { if (e.key === 'Enter') addItemQuick(); });
+  $('#payInput').addEventListener('input', () => {
+    clearTimeout(payTimer);
+    payTimer = setTimeout(() => { setPaid(me, $('#payInput').value); }, 600);
+  });
+  $('#payInput').addEventListener('blur', () => {
+    clearTimeout(payTimer);
+    if (me) setPaid(me, $('#payInput').value);
+  });
   $('#btnCancelMine').addEventListener('click', cancelMine);
   $('#btnCancelAllMenu').addEventListener('click', resetAll);
   $('#btnSaveOrder').addEventListener('click', saveSnapshot);
@@ -1747,6 +1951,8 @@ window.__fatar = {
   priceOf, publishConfig, saveItems, addItem, removeItem, openPrices, closePrices, renderEditor, commitItems,
   saveSnapshot, openArchive, renderArchive, renderArchDetail, get archive() { return archive; },
   buildPrint, printOrder, cancelMine,
+  paidFor, payState, setPaid, grandPaid, grandRemaining, payLabel,
+  openAddSheet, closeAddSheet, addItemQuick,
   get items() { return items; }
 };
 
