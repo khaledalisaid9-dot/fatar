@@ -1,4 +1,4 @@
-const CACHE = 'fatar-v1';
+const CACHE = 'fatar-v3';
 const SHELL = ['./', './index.html'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -9,12 +9,17 @@ self.addEventListener('activate', e => {
     .then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  let sameOrigin = false;
+  try { sameOrigin = new URL(req.url).origin === location.origin; } catch (err) {}
+  if (!sameOrigin) return;            // المزامنة على سيرفر تانى متتقفيش ولا تتخزن
+  const fresh = req.mode === 'navigate' ? { cache: 'no-store' } : undefined;
   e.respondWith(
-    fetch(e.request).then(res => {
+    fetch(req, fresh).then(res => {
       const copy = res.clone();
-      caches.open(CACHE).then(c => c.put(e.request, copy)).catch(() => {});
+      caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {});
       return res;
-    }).catch(() => caches.match(e.request).then(r => r || caches.match('./index.html')))
+    }).catch(() => caches.match(req).then(r => r || caches.match('./index.html')))
   );
 });
