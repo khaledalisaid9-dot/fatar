@@ -346,11 +346,11 @@
       <p class="netnote" id="netNote" hidden><span class="dt"></span><span id="netNoteTxt"></span></p>
       <div class="card pay" id="payCard">
         <div class="pay__row">
-          <span class="pay__lab">دفعت كام؟</span>
+          <span class="pay__lab">الباقي عليك كام؟</span>
           <input id="payInput" type="number" inputmode="numeric" min="0" max="99999" step="1" placeholder="0">
           <span class="pay__cur">جنيه</span>
         </div>
-        <div class="pay__rem" id="payRem">الباقي عليك: 0 جنيه</div>
+        <div class="pay__rem" id="payRem">اكتب اللي فاضل عليك</div>
       </div>
       <div class="sec-title">
         <h2>المنيو</h2>
@@ -764,6 +764,21 @@ function grandRemaining() {
 }
 
 let payTimer = null;
+
+/* الخانة بتسأل عن «الباقي»، والمحسوب هو المدفوع = الإجمالي − الباقي */
+function remainingFor(person) {
+  const ps = payState(person);
+  return ps.rem;
+}
+
+function setRemaining(person, r) {
+  if (!person) return;
+  const total = personTotal(person);
+  r = Math.max(0, Math.min(99999, Math.round(Number(r) || 0)));
+  if (r > total) r = total;              /* مينفعش يبقى عليه أكتر من إجمالي طلبه */
+  setPaid(person, Math.max(0, total - r));
+}
+
 function setPaid(person, v) {
   if (!person) return;
   v = Math.max(0, Math.min(99999, Math.round(Number(v) || 0)));
@@ -781,8 +796,7 @@ function setPaid(person, v) {
 
 function payLabel(ps) {
   if (!ps.total) return '';
-  if (ps.over > 0) return 'دفع ' + money(ps.paid) + ' · زيادة ' + money(ps.over);
-  if (ps.rem === 0) return 'دفع ' + money(ps.paid) + ' · كامل ✓';
+  if (ps.rem === 0) return 'دفع كامل ✓';
   if (ps.paid > 0) return 'دفع ' + money(ps.paid) + ' · باقي ' + money(ps.rem);
   return 'لسه مدفعش · باقي ' + money(ps.rem);
 }
@@ -1405,21 +1419,24 @@ function updatePay() {
   if (!me) return;
   const ps = payState(me);
   const inp = $('#payInput');
-  if (inp && document.activeElement !== inp) inp.value = ps.paid ? ps.paid : '';
+  if (inp) {
+    inp.disabled = !ps.total;
+    if (document.activeElement !== inp) inp.value = ps.total ? ps.rem : '';
+  }
   const rem = $('#payRem');
   if (!rem) return;
   if (!ps.total) {
     rem.className = 'pay__rem';
     rem.textContent = 'اطلب الأول عشان يتحسبلك الباقي';
-  } else if (ps.over > 0) {
-    rem.className = 'pay__rem';
-    rem.textContent = 'دفعت زيادة ' + money(ps.over) + ' ' + CONFIG.currency;
   } else if (ps.rem === 0) {
     rem.className = 'pay__rem pay__rem--ok';
-    rem.textContent = 'حسابك كامل ✓';
+    rem.textContent = 'دفعت حسابك كامل ✓';
+  } else if (ps.paid > 0) {
+    rem.className = 'pay__rem';
+    rem.textContent = 'دفعت ' + money(ps.paid) + ' ' + CONFIG.currency + ' · الباقي عليك ' + money(ps.rem);
   } else {
     rem.className = 'pay__rem';
-    rem.textContent = 'الباقي عليك: ' + money(ps.rem) + ' ' + CONFIG.currency;
+    rem.textContent = 'لسه مدفعتش · الباقي عليك ' + money(ps.rem) + ' ' + CONFIG.currency;
   }
 }
 
@@ -1771,6 +1788,7 @@ function step(delta, itemId) {
   }
   updateBar();
   updateHeader();
+  updatePay();
 }
 
 async function copyText(text) {
@@ -1870,11 +1888,14 @@ function wire() {
   $('#addPrice').addEventListener('keydown', e => { if (e.key === 'Enter') addItemQuick(); });
   $('#payInput').addEventListener('input', () => {
     clearTimeout(payTimer);
-    payTimer = setTimeout(() => { setPaid(me, $('#payInput').value); }, 600);
+    payTimer = setTimeout(() => { setRemaining(me, $('#payInput').value); }, 700);
   });
   $('#payInput').addEventListener('blur', () => {
     clearTimeout(payTimer);
-    if (me) setPaid(me, $('#payInput').value);
+    if (!me) return;
+    setRemaining(me, $('#payInput').value);
+    const ps = payState(me);
+    if (ps.total) toast(ps.rem === 0 ? 'اتحفظ ✓ حسابك كامل' : 'اتحفظ ✓ الباقي عليك ' + money(ps.rem));
   });
   $('#btnCancelMine').addEventListener('click', cancelMine);
   $('#btnCancelAllMenu').addEventListener('click', resetAll);
@@ -1954,7 +1975,7 @@ window.__fatar = {
   priceOf, publishConfig, saveItems, addItem, removeItem, openPrices, closePrices, renderEditor, commitItems,
   saveSnapshot, openArchive, renderArchive, renderArchDetail, get archive() { return archive; },
   buildPrint, printOrder, cancelMine,
-  paidFor, payState, setPaid, grandPaid, grandRemaining, payLabel, qtyLabel,
+  paidFor, payState, setPaid, setRemaining, remainingFor, grandPaid, grandRemaining, payLabel, qtyLabel,
   openAddSheet, closeAddSheet, addItemQuick,
   get items() { return items; }
 };
