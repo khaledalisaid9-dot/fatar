@@ -244,7 +244,11 @@
   .sheet__hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
   .sheet__hd h3{margin:0;font-size:17px;font-weight:800}
   .sheet__hint{margin:0 0 12px;font-size:12px;color:var(--muted)}
-  .erow{display:flex;align-items:center;gap:7px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 10px;margin-bottom:8px}
+  .erow{display:flex;align-items:center;flex-wrap:wrap;gap:7px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 10px;margin-bottom:8px}
+  .ekinds{flex:1 1 100%;display:flex;gap:6px;margin-top:2px}
+  .ekinds button{flex:1 1 0;padding:7px 0;font:inherit;font-size:11px;font-weight:800;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--muted);cursor:pointer}
+  .ekinds button.on{background:#eaf5ff;border-color:#9dc7ee;color:#1d4ed8}
+  .ekinds--add{margin:10px 0 4px}
   .erow--add{background:#fff8ec;border-style:dashed}
   .eicon{width:34px;height:34px;flex:0 0 auto;border:0;border-radius:10px;background:linear-gradient(150deg,#fff5e4,#ffe7c2);cursor:pointer;display:grid;place-items:center;padding:0}
   .eicon .ic{width:22px;height:22px}
@@ -462,6 +466,11 @@
       <input class="eprice" type="number" inputmode="numeric" min="0" max="9999" step="1" id="addPrice" placeholder="السعر">
       <span class="ecur">جنيه</span>
     </div>
+    <div class="ekinds ekinds--add" id="addKinds">
+      <button type="button" data-kind="sandwich" class="on">سندوتش</button>
+      <button type="button" data-kind="snack">سناك</button>
+      <button type="button" data-kind="drink">مشروب</button>
+    </div>
     <div class="sheet__foot">
       <button class="btn btn--ghost" id="addCancel">إلغاء</button>
       <button class="btn btn--primary" id="addSave">ضيف للكل</button>
@@ -675,13 +684,12 @@ function sanitizeItems(list) {
     seen[id] = true;
     const name = String(raw.name || '').trim().slice(0, 24);
     if (!name) return;
-    const drink = (raw.drink === true || raw.drink === false) ? raw.drink : nameLooksLikeDrink(name);
     out.push({
       id: id,
       name: name,
       price: clampPrice(raw.price),
       icon: (ICON_KEYS.indexOf(raw.icon) !== -1) ? raw.icon : 'plate',
-      drink: drink
+      kind: normalizeKind(raw, name)
     });
     if (out.length >= MAX_ITEMS) return;
   });
@@ -840,31 +848,67 @@ function payLabel(ps) {
   return 'عليه ' + money(ps.rem) + ' ' + CONFIG.currency;
 }
 
-/* المشروبات مش سندوتشات — بتتعدّ لوحدها */
+/* كل بند ليه نوع: سندوتش / سناك / مشروب — العدّاد بيفرّق بينهم */
+const KIND_LABEL = { sandwich: 'سندوتش', snack: 'سناك', drink: 'مشروب' };
+const KIND_ORDER = ['sandwich', 'snack', 'drink'];
+
 const DRINK_WORDS = ['بيرة', 'بيره', 'عصير', 'مشروب', 'ساقع', 'ساقعه', 'سقعة', 'بيبسي', 'كولا',
   'كوكاكولا', 'سفن', 'مياه', 'ميه', 'شاي', 'قهوة', 'نسكافيه', 'فيمتو', 'لبن', 'حليب', 'ريد بول'];
+
+const SNACK_WORDS = ['شيبس', 'شيبسي', 'شيبسى', 'مقرمش', 'بسكوت', 'بسكويت', 'سناك', 'تسالي', 'فشار', 'مكسرات'];
 
 function nameLooksLikeDrink(name) {
   const n = String(name || '');
   return DRINK_WORDS.some(w => n.indexOf(w) !== -1);
 }
 
-function isDrink(item) {
-  if (!item) return false;
-  if (item.drink === true || item.drink === false) return item.drink;
-  return nameLooksLikeDrink(item.name);
+function nameLooksLikeSnack(name) {
+  const n = String(name || '');
+  return SNACK_WORDS.some(w => n.indexOf(w) !== -1);
 }
+
+/* تخمين النوع من الاسم — يتغيّر بضغطة من شيت الأسعار */
+function guessKind(name) {
+  if (nameLooksLikeDrink(name)) return 'drink';
+  if (nameLooksLikeSnack(name)) return 'snack';
+  return 'sandwich';
+}
+
+function normalizeKind(raw, name) {
+  const k = raw && raw.kind;
+  if (k === 'sandwich' || k === 'snack' || k === 'drink') return k;
+  if (raw && raw.drink === true) return 'drink';
+  if (raw && raw.drink === false) return 'sandwich';
+  return guessKind(name);
+}
+
+function kindOf(item) {
+  if (!item) return 'sandwich';
+  const k = item.kind;
+  if (k === 'sandwich' || k === 'snack' || k === 'drink') return k;
+  return normalizeKind(item, item.name);
+}
+
+function isDrink(item) { return kindOf(item) === 'drink'; }
 
 function personCount(person) {
   return personItems(person).reduce((s, i) => s + i.qty, 0);
 }
 
 function personSandwiches(person) {
-  return personItems(person).reduce((s, i) => s + (isDrink(i) ? 0 : i.qty), 0);
+  return personItems(person).reduce((s, i) => s + (kindOf(i) === 'sandwich' ? i.qty : 0), 0);
+}
+
+function personSnacks(person) {
+  return personItems(person).reduce((s, i) => s + (kindOf(i) === 'snack' ? i.qty : 0), 0);
 }
 
 function personDrinks(person) {
-  return personItems(person).reduce((s, i) => s + (isDrink(i) ? i.qty : 0), 0);
+  return personItems(person).reduce((s, i) => s + (kindOf(i) === 'drink' ? i.qty : 0), 0);
+}
+
+function totalSnacks() {
+  return CONFIG.people.reduce((s, p) => s + personSnacks(p), 0);
 }
 
 function totalDrinks() {
@@ -1146,7 +1190,7 @@ function flushPending() {
 function publishConfig() {
   const payload = {
     type: 'config',
-    items: items.map(it => ({ id: it.id, name: it.name, price: it.price, icon: it.icon, drink: !!it.drink })),
+    items: items.map(it => ({ id: it.id, name: it.name, price: it.price, icon: it.icon, kind: kindOf(it) })),
     at: new Date().toISOString()
   };
   return fetchJSON(topicUrl(''), {
@@ -1174,7 +1218,7 @@ function publishConfig() {
 function commitItems(nextItems, msg) {
   items = sanitizeItems(nextItems);
   localItemsAt = Date.now();
-  state.items = items.map(it => ({ id: it.id, name: it.name, price: it.price, icon: it.icon, drink: !!it.drink }));
+  state.items = items.map(it => ({ id: it.id, name: it.name, price: it.price, icon: it.icon, kind: kindOf(it) }));
   state.itemsAt = new Date(localItemsAt).toISOString();
   persist();
   renderCurrent();
@@ -1197,16 +1241,14 @@ function renderEditor() {
     row.className = 'erow';
     row.dataset.id = it.id;
     row.dataset.icon = it.icon;
-    row.dataset.drink = it.drink ? '1' : '0';
+    row.dataset.kind = kindOf(it);
     row.innerHTML =
       '<button type="button" class="eicon" data-act="icon" title="تغيير الأيقونة">' + iconSVG(it.icon) + '</button>' +
       '<input class="ename" type="text" maxlength="24" value="' + it.name.replace(/"/g, '&quot;') + '" data-name>' +
       '<input class="eprice" type="number" inputmode="numeric" min="0" max="9999" step="1" value="' + it.price + '" data-price>' +
       '<span class="ecur">' + CONFIG.currency + '</span>' +
-      '<button type="button" class="edrink' + (it.drink ? ' is-on' : '') + '" data-act="drink" title="' +
-        (it.drink ? 'ده مشروب — دوس لو عايزه يتعدّ سندوتش' : 'ده أكل — دوس لو ده مشروب') + '">' +
-        (it.drink ? 'مشروب' : 'أكل') + '</button>' +
-      '<button type="button" class="edel" data-act="del" title="شيل البند">✕</button>';
+      '<button type="button" class="edel" data-act="del" title="شيل البند">✕</button>' +
+      kindPills(kindOf(it));
     box.appendChild(row);
   });
 
@@ -1239,7 +1281,7 @@ function readEditorRows() {
       name: (row.querySelector('[data-name]').value || '').trim(),
       price: row.querySelector('[data-price]').value,
       icon: row.dataset.icon || 'plate',
-      drink: row.dataset.drink === '1'
+      kind: row.dataset.kind || 'sandwich'
     });
   });
   return out;
@@ -1276,13 +1318,19 @@ function removeItem(id) {
   commitItems(items.filter(x => x.id !== id), 'اتشال «' + it.name + '»');
 }
 
-function toggleDrink(row) {
-  if (!row) return;
-  const it = itemById(row.dataset.id);
-  if (!it) return;
-  const next = items.map(x => ({ id: x.id, name: x.name, price: x.price, icon: x.icon,
-    drink: x.id === it.id ? !it.drink : !!x.drink }));
-  commitItems(next, !it.drink ? '«' + it.name + '» بقى مشروب 🥤' : '«' + it.name + '» بقى أكل 🍽');
+function kindPills(sel) {
+  return '<div class="ekinds">' + KIND_ORDER.map(k =>
+    '<button type="button" class="' + (k === sel ? 'on' : '') + '" data-act="kind" data-kind="' + k + '">' +
+    KIND_LABEL[k] + '</button>').join('') + '</div>';
+}
+
+/* تغيير نوع البند جوه شيت الأسعار (بيتحفظ مع «حفظ التعديلات») */
+function setRowKind(row, kind) {
+  if (!row || KIND_ORDER.indexOf(kind) === -1) return;
+  row.dataset.kind = kind;
+  Array.from(row.querySelectorAll('[data-act="kind"]')).forEach(b => {
+    b.classList.toggle('on', b.dataset.kind === kind);
+  });
 }
 
 function cycleIcon(row) {
@@ -1294,9 +1342,20 @@ function cycleIcon(row) {
 
 /* ---------- إضافة بند سريعة من الشاشة الرئيسية (متاحة للكل) ---------- */
 let quickIcon = 'plate';
+let quickKind = 'sandwich';
+let quickKindTouched = false;
+
+function setQuickKind(kind) {
+  if (KIND_ORDER.indexOf(kind) === -1) return;
+  quickKind = kind;
+  const box = $('#addKinds');
+  if (box) Array.from(box.querySelectorAll('button')).forEach(b => b.classList.toggle('on', b.dataset.kind === kind));
+}
 
 function openAddSheet() {
   quickIcon = 'plate';
+  quickKindTouched = false;
+  setQuickKind('sandwich');
   const n = $('#addName');
   const p = $('#addPrice');
   const ic = $('#addIconBtn');
@@ -1317,7 +1376,8 @@ function addItemQuick() {
   if (priceRaw === '' || !isFinite(Number(priceRaw))) { toast('اكتب السعر'); $('#addPrice').focus(); return; }
   if (items.length >= MAX_ITEMS) { toast('الحد الأقصى ' + MAX_ITEMS + ' بند'); return; }
   const next = items.map(it => ({ id: it.id, name: it.name, price: it.price, icon: it.icon, drink: !!it.drink }));
-  next.push({ id: 'itm' + Date.now().toString(36), name: name, price: priceRaw, icon: quickIcon, drink: nameLooksLikeDrink(name) });
+  const kind = quickKindTouched ? quickKind : guessKind(name);
+  next.push({ id: 'itm' + Date.now().toString(36), name: name, price: priceRaw, icon: quickIcon, kind: kind });
   closeAddSheet();
   commitItems(next, 'اتضاف «' + name + '» للكل ✓');
 }
@@ -1617,6 +1677,7 @@ function orderText() {
     .map(i => qtyLabel(itemCount(i.id), i.name)).join(' · ');
   if (counts) lines.push('الكميات: ' + counts);
   lines.push('عدد السندوتشات: ' + totalSandwiches());
+  if (totalSnacks() > 0) lines.push('عدد السناكس: ' + totalSnacks());
   if (totalDrinks() > 0) lines.push('عدد المشروبات: ' + totalDrinks());
   return lines.join('\n');
 }
@@ -1668,6 +1729,7 @@ function buildPrint() {
   html += '<div class="psum__total">الإجمالي: <b>' + money(grandTotal()) + ' ' + CONFIG.currency +
     '</b> · المدفوع فعلًا: <b>' + money(grandPaid()) + ' ' + CONFIG.currency + '</b></div>';
   html += '<div>عدد السندوتشات: ' + totalSandwiches() + '</div>';
+  if (totalSnacks() > 0) html += '<div>عدد السناكس: ' + totalSnacks() + '</div>';
   if (totalDrinks() > 0) html += '<div>عدد المشروبات: ' + totalDrinks() + '</div>';
   html += '<div>عدد الزمايل: ' + orderedCount() + ' من ' + CONFIG.people.length + '</div>';
   if (counts) html += '<div>الكميات: ' + escapeHtml(counts) + '</div>';
@@ -1741,6 +1803,7 @@ function snapshotText(entry) {
   const counts = entry.itemTotals.filter(i => i.qty > 0).map(i => qtyLabel(i.qty, i.name)).join(' · ');
   if (counts) lines.push('الكميات: ' + counts);
   lines.push('عدد السندوتشات: ' + entry.sandwiches);
+  if (entry.snacks > 0) lines.push('عدد السناكس: ' + entry.snacks);
   if (entry.drinks > 0) lines.push('عدد المشروبات: ' + entry.drinks);
   return lines.join('\n');
 }
@@ -1764,6 +1827,7 @@ function saveSnapshot() {
     over: grandOver(),
     roll: payRoll().map(payRowText),
     sandwiches: totalSandwiches(),
+    snacks: totalSnacks(),
     drinks: totalDrinks(),
     people: orderedCount()
   };
@@ -2002,6 +2066,16 @@ function wire() {
     $('#addIconBtn').innerHTML = iconSVG(quickIcon);
   });
   $('#addPrice').addEventListener('keydown', e => { if (e.key === 'Enter') addItemQuick(); });
+  $('#addName').addEventListener('input', () => {
+    if (quickKindTouched) return;
+    setQuickKind(guessKind(($('#addName').value || '').trim()));
+  });
+  $('#addKinds').addEventListener('click', e => {
+    const b = e.target.closest('button[data-kind]');
+    if (!b) return;
+    quickKindTouched = true;
+    setQuickKind(b.dataset.kind);
+  });
   $('#payInput').addEventListener('input', () => {
     clearTimeout(payTimer);
     payTimer = setTimeout(() => { setPaid(me, $('#payInput').value); }, 700);
@@ -2034,7 +2108,7 @@ function wire() {
     if (!row) return;
     if (t.dataset.act === 'del') removeItem(row.dataset.id);
     else if (t.dataset.act === 'icon') cycleIcon(row);
-    else if (t.dataset.act === 'drink') toggleDrink(row);
+    else if (t.dataset.act === 'kind') setRowKind(row, t.dataset.kind);
   });
 
   window.addEventListener('online', () => { flushPending().then(() => pollOnce()); });
@@ -2093,7 +2167,8 @@ window.__fatar = {
   saveSnapshot, openArchive, renderArchive, renderArchDetail, get archive() { return archive; },
   buildPrint, printOrder, cancelMine,
   paidFor, payState, setPaid, grandPaid, grandRemaining, grandOver, grandNet, netLabel,
-  isDrink, personSandwiches, personDrinks, totalDrinks, toggleDrink, payRoll, payRowText, payLabel, qtyLabel,
+  isDrink, kindOf, guessKind, normalizeKind, setRowKind, setQuickKind, KIND_LABEL,
+  personSandwiches, personSnacks, personDrinks, totalSnacks, totalDrinks, payRoll, payRowText, payLabel, qtyLabel,
   openAddSheet, closeAddSheet, addItemQuick,
   get items() { return items; }
 };
