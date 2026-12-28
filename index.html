@@ -290,6 +290,7 @@
     #printArea .psum{margin-top:10pt;font-size:11.5pt;line-height:1.9}
     #printArea .pempty{font-size:12pt;color:#555}
     #printArea .pcredit{margin-top:14pt;font-size:10.5pt;color:#555;text-align:left}
+    #printArea .pnote{font-size:9.5pt;color:#666}
     @page{margin:12mm}
   }
 
@@ -763,6 +764,11 @@ function grandRemaining() {
   return CONFIG.people.reduce((s, p) => s + payState(p).rem, 0);
 }
 
+/* اللي دفعوا أكتر من حسابهم — بنينة بوضوح فى الورقة والأرشيف */
+function grandOver() {
+  return CONFIG.people.reduce((s, p) => s + payState(p).over, 0);
+}
+
 let payTimer = null;
 
 /* الخانة بتسأل عن «الباقي»، والمحسوب هو المدفوع = الإجمالي − الباقي */
@@ -824,7 +830,7 @@ function orderedCount() {
 function money(n) { return Number(n).toLocaleString('en-US'); }
 
 /* الكمية بنفس أسلوب الزمايل: «2 فول» مش «فول ×2» */
-function qtyLabel(qty, name) { return qty + ' ' + name; }
+function qtyLabel(qty, name) { return '(' + qty + ' ' + name + ')'; }
 
 function initials(name) {
   const parts = String(name).trim().split(/\s+/).map(w => w.replace(/^ال/, '')).filter(Boolean);
@@ -1534,7 +1540,7 @@ function buildPrint() {
   if (!area) return;
   const d = new Date();
   const rows = CONFIG.people
-    .map(p => ({ name: p, items: personItems(p), total: personTotal(p), paid: paidFor(p), rem: payState(p).rem }))
+    .map(p => ({ name: p, items: personItems(p), total: personTotal(p), paid: paidFor(p), rem: payState(p).rem, over: payState(p).over }))
     .filter(r => r.items.length);
 
   let html = '<h1>أوردر الفطار</h1>';
@@ -1553,7 +1559,7 @@ function buildPrint() {
       '<td>' + escapeHtml(r.items.map(i => qtyLabel(i.qty, i.name)).join('، ')) + '</td>' +
       '<td>' + money(r.total) + '</td>' +
       '<td>' + (r.paid ? money(r.paid) : '—') + '</td>' +
-      '<td>' + money(r.rem) + '</td></tr>';
+      '<td>' + money(r.rem) + (r.over > 0 ? ' <span class="pnote">(دفع زيادة ' + money(r.over) + ')</span>' : '') + '</td></tr>';
   });
   html += '</tbody></table>';
 
@@ -1562,7 +1568,8 @@ function buildPrint() {
 
   html += '<div class="psum">';
   html += '<div>الإجمالي الكلي: <b>' + money(grandTotal()) + ' ' + CONFIG.currency + '</b></div>';
-  html += '<div>المدفوع: ' + money(grandPaid()) + ' ' + CONFIG.currency + ' — الباقي: ' + money(grandRemaining()) + ' ' + CONFIG.currency + '</div>';
+  html += '<div>المدفوع: ' + money(grandPaid()) + ' ' + CONFIG.currency + ' — الباقي على الزمايل: ' + money(grandRemaining()) + ' ' + CONFIG.currency + '</div>';
+  if (grandOver() > 0) html += '<div>دفعوا زيادة عن حسابهم: ' + money(grandOver()) + ' ' + CONFIG.currency + '</div>';
   html += '<div>عدد السندوتشات: ' + totalSandwiches() + '</div>';
   html += '<div>عدد الزمايل: ' + orderedCount() + ' من ' + CONFIG.people.length + '</div>';
   if (counts) html += '<div>الكميات: ' + escapeHtml(counts) + '</div>';
@@ -1618,12 +1625,13 @@ function snapshotText(entry) {
   lines.push('');
   entry.rows.forEach(r => {
     let line = r.name + ': ' + r.items.join('، ') + ' = ' + money(r.total) + ' ' + CONFIG.currency;
-    if (r.paid) line += ' (دفع ' + money(r.paid) + (r.rem ? ' · باقي ' + money(r.rem) : ' · كامل') + ')';
+    if (r.paid) line += ' (دفع ' + money(r.paid) + (r.rem ? ' · باقي ' + money(r.rem) : ' · كامل') + (r.over ? ' · زيادة ' + money(r.over) : '') + ')';
     lines.push(line);
   });
   lines.push('');
   lines.push('الإجمالي: ' + money(entry.grand) + ' ' + CONFIG.currency);
-  if (entry.paid != null) lines.push('المدفوع: ' + money(entry.paid) + ' ' + CONFIG.currency + ' — الباقي: ' + money(entry.rem || 0) + ' ' + CONFIG.currency);
+  if (entry.paid != null) lines.push('المدفوع: ' + money(entry.paid) + ' ' + CONFIG.currency + ' — الباقي على الزمايل: ' + money(entry.rem || 0) + ' ' + CONFIG.currency);
+  if (entry.over) lines.push('دفعوا زيادة عن حسابهم: ' + money(entry.over) + ' ' + CONFIG.currency);
   const counts = entry.itemTotals.filter(i => i.qty > 0).map(i => qtyLabel(i.qty, i.name)).join(' · ');
   if (counts) lines.push('الكميات: ' + counts);
   lines.push('عدد السندوتشات: ' + entry.sandwiches);
@@ -1640,12 +1648,13 @@ function saveSnapshot() {
     dateLabel: todayStr(),
     timeLabel: clockStr(d).slice(0, 5),
     rows: CONFIG.people
-      .map(p => ({ name: p, items: personItems(p).map(i => qtyLabel(i.qty, i.name)), total: personTotal(p), paid: paidFor(p), rem: payState(p).rem }))
+      .map(p => ({ name: p, items: personItems(p).map(i => qtyLabel(i.qty, i.name)), total: personTotal(p), paid: paidFor(p), rem: payState(p).rem, over: payState(p).over }))
       .filter(r => r.items.length),
     itemTotals: items.map(it => ({ name: it.name, qty: itemCount(it.id) })),
     grand: grandTotal(),
     paid: grandPaid(),
     rem: grandRemaining(),
+    over: grandOver(),
     sandwiches: totalSandwiches(),
     people: orderedCount()
   };
@@ -1975,7 +1984,7 @@ window.__fatar = {
   priceOf, publishConfig, saveItems, addItem, removeItem, openPrices, closePrices, renderEditor, commitItems,
   saveSnapshot, openArchive, renderArchive, renderArchDetail, get archive() { return archive; },
   buildPrint, printOrder, cancelMine,
-  paidFor, payState, setPaid, setRemaining, remainingFor, grandPaid, grandRemaining, payLabel, qtyLabel,
+  paidFor, payState, setPaid, setRemaining, remainingFor, grandPaid, grandRemaining, grandOver, payLabel, qtyLabel,
   openAddSheet, closeAddSheet, addItemQuick,
   get items() { return items; }
 };
