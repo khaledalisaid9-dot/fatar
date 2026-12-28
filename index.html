@@ -145,10 +145,8 @@
   .stepper .q.pop{animation:pop .22s ease}
 
   /* ---------- payment ---------- */
-  .pay{padding:12px 14px;margin:14px 0 0}
-  .pay__who{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);margin-bottom:10px}
-  .pay__who b{color:var(--ink);font-size:13.5px}
-  .pay__chg{margin-inline-start:auto;background:none;border:0;font:inherit;font-size:12.5px;font-weight:700;color:var(--accent-dark);cursor:pointer;padding:2px 4px}
+  .pay{padding:12px 14px;margin:0 0 14px}
+  .resethome{margin-top:22px;font-size:13px;padding:11px 14px;background:#fff7f7}
   .pay__row{display:flex;align-items:center;gap:10px}
   .pay__lab{font-size:14px;font-weight:700}
   .pay__row input{
@@ -330,15 +328,6 @@
       </div>
       <div class="names" id="nameGrid"></div>
       <button class="btn btn--ghost btn--block addbtn" id="btnAddQuick">+ زود حاجة للفطار</button>
-      <div class="card pay" id="payCard" hidden>
-        <div class="pay__who">بتطلب باسم <b id="payWho">—</b><button class="pay__chg" id="payChange">تغيير</button></div>
-        <div class="pay__row">
-          <span class="pay__lab">دفعت كام؟</span>
-          <input id="payInput" type="number" inputmode="numeric" min="0" max="99999" step="1" placeholder="0">
-          <span class="pay__cur">جنيه</span>
-        </div>
-        <div class="pay__rem" id="payRem">—</div>
-      </div>
       <div class="mini" id="mini" hidden>
         <div class="mini__txt">
           <div class="mini__lab">إجمالي الفطار لحد دلوقتي</div>
@@ -346,6 +335,8 @@
         </div>
         <button class="mini__btn" id="miniBtn">لوحة الطلبات</button>
       </div>
+      <button class="btn btn--danger btn--block resethome" id="btnResetHome">إلغاء الأوردر كله</button>
+      <div class="foot" id="resetHomeHint">بيمسح طلبات كل الزمايل ويبدأ يوم جديد</div>
       <div class="foot">الطلب بيتحفظ على جهازك تلقائي</div>
     </section>
 
@@ -357,13 +348,19 @@
         <button class="chg" id="btnChange">تغيير</button>
       </div>
       <p class="netnote" id="netNote" hidden><span class="dt"></span><span id="netNoteTxt"></span></p>
+      <div class="card pay" id="payCard" hidden>
+        <div class="pay__row">
+          <span class="pay__lab">دفعت كام؟</span>
+          <input id="payInput" type="number" inputmode="numeric" min="0" max="99999" step="1" placeholder="0">
+          <span class="pay__cur">جنيه</span>
+        </div>
+        <div class="pay__rem" id="payRem">—</div>
+      </div>
       <div class="sec-title">
         <h2>المنيو</h2>
         <button class="chip-btn chip-btn--lg" id="btnPricesMenu" hidden>الأسعار والبنود</button>
         <span class="hint" id="menuHint">السعر للسندوتش</span>
       </div>
-      <button class="btn btn--danger btn--block" id="btnCancelAllMenu" hidden>إلغاء الأوردر كله</button>
-      <div class="foot" id="cancelAllHint" hidden style="margin:6px 0 14px">بيمسح طلبات كل الزمايل ويبدأ يوم جديد</div>
       <div id="menuList"></div>
       <button class="btn btn--danger btn--block" id="btnCancelMine" hidden>إلغاء طلبي</button>
       <div class="foot">إجماليك بيتحسب لوحده تحت</div>
@@ -554,7 +551,6 @@ const store = {
 
 let state = { orders: {}, stamps: {}, paid: {}, pendingReset: false, items: null, itemsAt: null, prices: null, pricesAt: null, pendingConfig: false };
 let me = null;
-let payWho = null;      // الاسم المحفوظ على الجهاز — كارت الدفع فى الشاشة الرئيسية
 let remote = {};          // person -> {items:{itemId:qty}, at:number(ms)}
 let items = CONFIG.items.map(i => ({ ...i }));   // المنيو الحالى (بنود + أسعار)
 let localItemsAt = 0;      // آخر تعديل من الجهاز ده
@@ -644,8 +640,6 @@ function loadState() {
 
   /* كل مرة بيفتح اللينك بيبدأ من الصفحة الرئيسية (شاشة الأسماء) */
   me = null;
-  const stored = store.get(KEY_ME);
-  payWho = (stored && CONFIG.people.indexOf(stored) !== -1) ? stored : null;
 }
 
 function persist() { store.set(KEY_STATE, JSON.stringify(state)); }
@@ -1396,10 +1390,6 @@ function renderMenu() {
   });
   const cm = $('#btnCancelMine');
   if (cm) cm.hidden = !(me && personItems(me).length);
-  const ca = $('#btnCancelAllMenu');
-  const ch = $('#cancelAllHint');
-  if (ca) ca.hidden = false;
-  if (ch) ch.hidden = false;
   updatePay();
   updateBar();
   updateHeader();
@@ -1415,11 +1405,9 @@ function updateBar() {
 function updatePay() {
   const card = $('#payCard');
   if (!card) return;
-  const who = (payWho && CONFIG.people.indexOf(payWho) !== -1) ? payWho : null;
-  card.hidden = !who;
-  if (!who) return;
-  $('#payWho').textContent = who;
-  const ps = payState(who);
+  card.hidden = !me;
+  if (!me) return;
+  const ps = payState(me);
   const inp = $('#payInput');
   if (inp) {
     inp.disabled = !ps.total;
@@ -1796,7 +1784,6 @@ function toast(msg) {
 /* ---------------- actions ---------------- */
 function pickPerson(p) {
   me = p;
-  payWho = p;
   store.set(KEY_ME, p);
   renderMenu();
   show('scr-menu');
@@ -1838,11 +1825,10 @@ async function copyText(text) {
   } catch (e) { return false; }
 }
 
-function resetAll() {
+function resetAll(el) {
   if (!confirm('تلغي الأوردر كله؟ هيمسح طلبات كل الزمايل ويبدأ يوم جديد.')) return;
-  const btn = $('#btnReset');
-  btn.disabled = true;
-  btn.textContent = 'بيتصفّر…';
+  const btn = el || $('#btnResetHome') || $('#btnReset');
+  if (btn) { btn.disabled = true; btn.textContent = 'بيتصفّر…'; }
   state.orders = {};
   state.stamps = {};
   state.paid = {};
@@ -1851,8 +1837,7 @@ function resetAll() {
   pending = {};
   writeState = {};
   publishReset().then(ok => {
-    btn.disabled = false;
-    btn.textContent = 'إلغاء الأوردر كله';
+    if (btn) { btn.disabled = false; btn.textContent = 'إلغاء الأوردر كله'; }
     lastSync = new Date();
     renderBoard();
     toast(ok ? 'الأوردر اتلغى — يوم جديد' : 'اتلغى من جهازك — هيتلغى للكل لما النت يرجع');
@@ -1915,26 +1900,21 @@ function wire() {
   $('#addPrice').addEventListener('keydown', e => { if (e.key === 'Enter') addItemQuick(); });
   $('#payInput').addEventListener('input', () => {
     clearTimeout(payTimer);
-    payTimer = setTimeout(() => { setPaid(payWho, $('#payInput').value); }, 700);
+    payTimer = setTimeout(() => { setPaid(me, $('#payInput').value); }, 700);
   });
   $('#payInput').addEventListener('blur', () => {
     clearTimeout(payTimer);
-    if (!payWho) return;
-    setPaid(payWho, $('#payInput').value);
-    const ps = payState(payWho);
+    if (!me) return;
+    setPaid(me, $('#payInput').value);
+    const ps = payState(me);
     if (ps.total) toast(ps.rem === 0 ? 'اتحفظ ✓ حسابك كامل' : 'اتحفظ ✓ عليك ' + money(ps.rem) + ' ' + CONFIG.currency);
   });
-  $('#payChange').addEventListener('click', () => {
-    payWho = null;
-    store.del(KEY_ME);
-    updatePay();
-  });
   $('#btnCancelMine').addEventListener('click', cancelMine);
-  $('#btnCancelAllMenu').addEventListener('click', resetAll);
+  $('#btnResetHome').addEventListener('click', () => resetAll($('#btnResetHome')));
   $('#btnSaveOrder').addEventListener('click', saveSnapshot);
   $('#btnArchive').addEventListener('click', openArchive);
   $('#btnBack3').addEventListener('click', () => { renderBoard(); show('scr-board'); });
-  $('#btnReset').addEventListener('click', resetAll);
+  $('#btnReset').addEventListener('click', () => resetAll($('#btnReset')));
   $('#btnPrices').addEventListener('click', openPrices);
   $('#btnPricesMenu').addEventListener('click', openPrices);
   $('#priceClose').addEventListener('click', closePrices);
@@ -2008,7 +1988,6 @@ window.__fatar = {
   saveSnapshot, openArchive, renderArchive, renderArchDetail, get archive() { return archive; },
   buildPrint, printOrder, cancelMine,
   paidFor, payState, setPaid, grandPaid, grandRemaining, grandOver, payLabel, qtyLabel,
-  get payWho() { return payWho; },
   openAddSheet, closeAddSheet, addItemQuick,
   get items() { return items; }
 };
