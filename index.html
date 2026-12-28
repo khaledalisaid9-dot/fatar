@@ -395,6 +395,7 @@
       <div class="card paytot" id="payTot">
         <div class="paytot__row"><span>مدفوع</span><b id="payTotPaid">0 جنيه</b></div>
         <div class="paytot__row"><span>الباقي على الزمايل</span><b id="payTotRem">0 جنيه</b></div>
+        <div class="paytot__row" id="payTotOverRow" hidden><span>ليهم عندنا</span><b id="payTotOver">0 جنيه</b></div>
       </div>
 
       <div class="actions">
@@ -758,7 +759,8 @@ function payState(person) {
 }
 
 function grandPaid() {
-  return CONFIG.people.reduce((s, p) => s + Math.min(paidFor(p), personTotal(p)), 0);
+  /* مجموع اللي اتدفع فعلًا — من غير ما نقصّه على إجمالي الطلبات */
+  return CONFIG.people.reduce((s, p) => s + paidFor(p), 0);
 }
 
 function grandRemaining() {
@@ -1489,6 +1491,11 @@ function renderBoard() {
     pt.hidden = orderedCount() === 0;
     $('#payTotPaid').textContent = money(grandPaid()) + ' ' + CONFIG.currency;
     $('#payTotRem').textContent = money(grandRemaining()) + ' ' + CONFIG.currency;
+    const ovRow = $('#payTotOverRow');
+    if (ovRow) {
+      ovRow.hidden = grandOver() <= 0;
+      $('#payTotOver').textContent = money(grandOver()) + ' ' + CONFIG.currency;
+    }
   }
   $('#btnReset').hidden = false;
   $('#btnPrices').hidden = (me !== CONFIG.adminName);
@@ -1566,10 +1573,10 @@ function buildPrint() {
 
   html += '<div class="psum">';
   html += '<div>الإجمالي الكلي: <b>' + money(grandTotal()) + ' ' + CONFIG.currency + '</b></div>';
-  html += '<div>المدفوع: ' + money(grandPaid()) + ' ' + CONFIG.currency + ' — ' +
-    (grandRemaining() > 0
-      ? 'الباقي على الزمايل: ' + money(grandRemaining()) + ' ' + CONFIG.currency
-      : 'كل الحسابات مدفوعة ✓') + '</div>';
+  html += '<div>المدفوع فعلًا: ' + money(grandPaid()) + ' ' + CONFIG.currency + ' (إجمالي الطلبات ' + money(grandTotal()) + ')</div>';
+  html += '<div>' + (grandRemaining() > 0
+    ? 'الباقي على الزمايل: ' + money(grandRemaining()) + ' ' + CONFIG.currency
+    : 'كل الحسابات مدفوعة ✓') + '</div>';
   if (grandOver() > 0) html += '<div>ليهم عندنا: ' + money(grandOver()) + ' ' + CONFIG.currency + '</div>';
   html += '<div>عدد السندوتشات: ' + totalSandwiches() + '</div>';
   html += '<div>عدد الزمايل: ' + orderedCount() + ' من ' + CONFIG.people.length + '</div>';
@@ -1640,10 +1647,10 @@ function snapshotText(entry) {
   lines.push('');
   lines.push('الإجمالي: ' + money(entry.grand) + ' ' + CONFIG.currency);
   if (entry.paid != null) {
-    lines.push('المدفوع: ' + money(entry.paid) + ' ' + CONFIG.currency + ' — ' +
-      ((entry.rem || 0) > 0
-        ? 'الباقي على الزمايل: ' + money(entry.rem) + ' ' + CONFIG.currency
-        : 'كل الحسابات مدفوعة ✓'));
+    lines.push('المدفوع فعلًا: ' + money(entry.paid) + ' ' + CONFIG.currency + ' (إجمالي الطلبات ' + money(entry.grand) + ')');
+    lines.push((entry.rem || 0) > 0
+      ? 'الباقي على الزمايل: ' + money(entry.rem) + ' ' + CONFIG.currency
+      : 'كل الحسابات مدفوعة ✓');
   }
   if (entry.over) lines.push('ليهم عندنا: ' + money(entry.over) + ' ' + CONFIG.currency);
   const counts = entry.itemTotals.filter(i => i.qty > 0).map(i => qtyLabel(i.qty, i.name)).join(' · ');
