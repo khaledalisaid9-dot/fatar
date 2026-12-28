@@ -246,6 +246,8 @@
   .ename{flex:1 1 auto;min-width:0;font:inherit;font-size:14px;font-weight:700;border:1px solid var(--line);border-radius:10px;padding:8px;background:#fff;color:var(--ink)}
   .eprice{width:64px;flex:0 0 auto;text-align:center;font:inherit;font-size:14px;font-weight:800;border:1px solid var(--line);border-radius:10px;padding:8px 4px;background:#fff;color:var(--ink);font-variant-numeric:tabular-nums}
   .ecur{font-size:11px;color:var(--muted);flex:0 0 auto}
+  .edrink{width:30px;height:30px;flex:0 0 auto;border:1px solid var(--line);border-radius:9px;background:#fff;font-size:13px;line-height:1;cursor:pointer;opacity:.38;padding:0}
+  .edrink.is-on{opacity:1;background:#eaf5ff;border-color:#9dc7ee}
   .edel{width:30px;height:30px;flex:0 0 auto;border:0;border-radius:9px;background:#fdecec;color:#b91c1c;font-size:13px;font-weight:800;cursor:pointer}
   .eadd{flex:0 0 auto;border:0;border-radius:10px;background:linear-gradient(160deg,#e8890c,#c2680a);color:#fff;font:inherit;font-size:13px;font-weight:800;padding:9px 12px;cursor:pointer}
   .prow-input{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:8px}
@@ -666,11 +668,13 @@ function sanitizeItems(list) {
     seen[id] = true;
     const name = String(raw.name || '').trim().slice(0, 24);
     if (!name) return;
+    const drink = (raw.drink === true || raw.drink === false) ? raw.drink : nameLooksLikeDrink(name);
     out.push({
       id: id,
       name: name,
       price: clampPrice(raw.price),
-      icon: (ICON_KEYS.indexOf(raw.icon) !== -1) ? raw.icon : 'plate'
+      icon: (ICON_KEYS.indexOf(raw.icon) !== -1) ? raw.icon : 'plate',
+      drink: drink
     });
     if (out.length >= MAX_ITEMS) return;
   });
@@ -772,6 +776,11 @@ function grandOver() {
   return CONFIG.people.reduce((s, p) => s + payState(p).over, 0);
 }
 
+/* الصافي اللي لسه محتاجين نجمعه بعد ما نحسب اللي ليهم */
+function grandNet() {
+  return grandRemaining() - grandOver();
+}
+
 let payTimer = null;
 
 function setPaid(person, v) {
@@ -797,8 +806,35 @@ function payLabel(ps) {
   return 'عليه ' + money(ps.rem) + ' ' + CONFIG.currency;
 }
 
+/* المشروبات مش سندوتشات — بتتعدّ لوحدها */
+const DRINK_WORDS = ['بيرة', 'بيره', 'عصير', 'مشروب', 'ساقع', 'ساقعه', 'سقعة', 'بيبسي', 'كولا',
+  'كوكاكولا', 'سفن', 'مياه', 'ميه', 'شاي', 'قهوة', 'نسكافيه', 'فيمتو', 'لبن', 'حليب', 'ريد بول'];
+
+function nameLooksLikeDrink(name) {
+  const n = String(name || '');
+  return DRINK_WORDS.some(w => n.indexOf(w) !== -1);
+}
+
+function isDrink(item) {
+  if (!item) return false;
+  if (item.drink === true || item.drink === false) return item.drink;
+  return nameLooksLikeDrink(item.name);
+}
+
 function personCount(person) {
   return personItems(person).reduce((s, i) => s + i.qty, 0);
+}
+
+function personSandwiches(person) {
+  return personItems(person).reduce((s, i) => s + (isDrink(i) ? 0 : i.qty), 0);
+}
+
+function personDrinks(person) {
+  return personItems(person).reduce((s, i) => s + (isDrink(i) ? i.qty : 0), 0);
+}
+
+function totalDrinks() {
+  return CONFIG.people.reduce((s, p) => s + personDrinks(p), 0);
 }
 
 function itemCount(itemId) {
@@ -810,7 +846,7 @@ function grandTotal() {
 }
 
 function totalSandwiches() {
-  return CONFIG.people.reduce((s, p) => s + personCount(p), 0);
+  return CONFIG.people.reduce((s, p) => s + personSandwiches(p), 0);
 }
 
 function orderedCount() {
@@ -1076,7 +1112,7 @@ function flushPending() {
 function publishConfig() {
   const payload = {
     type: 'config',
-    items: items.map(it => ({ id: it.id, name: it.name, price: it.price, icon: it.icon })),
+    items: items.map(it => ({ id: it.id, name: it.name, price: it.price, icon: it.icon, drink: !!it.drink })),
     at: new Date().toISOString()
   };
   return fetchJSON(topicUrl(''), {
@@ -1104,7 +1140,7 @@ function publishConfig() {
 function commitItems(nextItems, msg) {
   items = sanitizeItems(nextItems);
   localItemsAt = Date.now();
-  state.items = items.map(it => ({ id: it.id, name: it.name, price: it.price, icon: it.icon }));
+  state.items = items.map(it => ({ id: it.id, name: it.name, price: it.price, icon: it.icon, drink: !!it.drink }));
   state.itemsAt = new Date(localItemsAt).toISOString();
   persist();
   renderCurrent();
@@ -1127,11 +1163,14 @@ function renderEditor() {
     row.className = 'erow';
     row.dataset.id = it.id;
     row.dataset.icon = it.icon;
+    row.dataset.drink = it.drink ? '1' : '0';
     row.innerHTML =
       '<button type="button" class="eicon" data-act="icon" title="تغيير الأيقونة">' + iconSVG(it.icon) + '</button>' +
       '<input class="ename" type="text" maxlength="24" value="' + it.name.replace(/"/g, '&quot;') + '" data-name>' +
       '<input class="eprice" type="number" inputmode="numeric" min="0" max="9999" step="1" value="' + it.price + '" data-price>' +
       '<span class="ecur">' + CONFIG.currency + '</span>' +
+      '<button type="button" class="edrink' + (it.drink ? ' is-on' : '') + '" data-act="drink" title="' +
+        (it.drink ? 'ده مشروب — دوس لو عايزه يتعدّ سندوتش' : 'ده أكل — دوس لو ده مشروب') + '">🥤</button>' +
       '<button type="button" class="edel" data-act="del" title="شيل البند">✕</button>';
     box.appendChild(row);
   });
@@ -1164,7 +1203,8 @@ function readEditorRows() {
       id: row.dataset.id,
       name: (row.querySelector('[data-name]').value || '').trim(),
       price: row.querySelector('[data-price]').value,
-      icon: row.dataset.icon || 'plate'
+      icon: row.dataset.icon || 'plate',
+      drink: row.dataset.drink === '1'
     });
   });
   return out;
@@ -1201,6 +1241,15 @@ function removeItem(id) {
   commitItems(items.filter(x => x.id !== id), 'اتشال «' + it.name + '»');
 }
 
+function toggleDrink(row) {
+  if (!row) return;
+  const it = itemById(row.dataset.id);
+  if (!it) return;
+  const next = items.map(x => ({ id: x.id, name: x.name, price: x.price, icon: x.icon,
+    drink: x.id === it.id ? !it.drink : !!x.drink }));
+  commitItems(next, !it.drink ? '«' + it.name + '» بقى مشروب 🥤' : '«' + it.name + '» بقى أكل 🍽');
+}
+
 function cycleIcon(row) {
   const cur = row.dataset.icon || 'plate';
   const next = ICON_KEYS[(ICON_KEYS.indexOf(cur) + 1) % ICON_KEYS.length];
@@ -1232,8 +1281,8 @@ function addItemQuick() {
   if (items.some(it => it.name === name)) { toast('فيه بند بالاسم ده'); return; }
   if (priceRaw === '' || !isFinite(Number(priceRaw))) { toast('اكتب السعر'); $('#addPrice').focus(); return; }
   if (items.length >= MAX_ITEMS) { toast('الحد الأقصى ' + MAX_ITEMS + ' بند'); return; }
-  const next = items.map(it => ({ id: it.id, name: it.name, price: it.price, icon: it.icon }));
-  next.push({ id: 'itm' + Date.now().toString(36), name: name, price: priceRaw, icon: quickIcon });
+  const next = items.map(it => ({ id: it.id, name: it.name, price: it.price, icon: it.icon, drink: !!it.drink }));
+  next.push({ id: 'itm' + Date.now().toString(36), name: name, price: priceRaw, icon: quickIcon, drink: nameLooksLikeDrink(name) });
   closeAddSheet();
   commitItems(next, 'اتضاف «' + name + '» للكل ✓');
 }
@@ -1526,6 +1575,7 @@ function orderText() {
     .map(i => qtyLabel(itemCount(i.id), i.name)).join(' · ');
   if (counts) lines.push('الكميات: ' + counts);
   lines.push('عدد السندوتشات: ' + totalSandwiches());
+  if (totalDrinks() > 0) lines.push('عدد المشروبات: ' + totalDrinks());
   return lines.join('\n');
 }
 
@@ -1578,7 +1628,9 @@ function buildPrint() {
     ? 'الباقي على الزمايل: ' + money(grandRemaining()) + ' ' + CONFIG.currency
     : 'كل الحسابات مدفوعة ✓') + '</div>';
   if (grandOver() > 0) html += '<div>ليهم عندنا: ' + money(grandOver()) + ' ' + CONFIG.currency + '</div>';
+  if (grandRemaining() > 0 && grandOver() > 0) html += '<div>بعد المقاصة: على الزمايل ' + money(grandNet()) + ' ' + CONFIG.currency + '</div>';
   html += '<div>عدد السندوتشات: ' + totalSandwiches() + '</div>';
+  if (totalDrinks() > 0) html += '<div>عدد المشروبات: ' + totalDrinks() + '</div>';
   html += '<div>عدد الزمايل: ' + orderedCount() + ' من ' + CONFIG.people.length + '</div>';
   if (counts) html += '<div>الكميات: ' + escapeHtml(counts) + '</div>';
   html += '</div>';
@@ -1653,9 +1705,11 @@ function snapshotText(entry) {
       : 'كل الحسابات مدفوعة ✓');
   }
   if (entry.over) lines.push('ليهم عندنا: ' + money(entry.over) + ' ' + CONFIG.currency);
+  if ((entry.rem || 0) > 0 && entry.over) lines.push('بعد المقاصة: على الزمايل ' + money(entry.rem - entry.over) + ' ' + CONFIG.currency);
   const counts = entry.itemTotals.filter(i => i.qty > 0).map(i => qtyLabel(i.qty, i.name)).join(' · ');
   if (counts) lines.push('الكميات: ' + counts);
   lines.push('عدد السندوتشات: ' + entry.sandwiches);
+  if (entry.drinks > 0) lines.push('عدد المشروبات: ' + entry.drinks);
   return lines.join('\n');
 }
 
@@ -1677,6 +1731,7 @@ function saveSnapshot() {
     rem: grandRemaining(),
     over: grandOver(),
     sandwiches: totalSandwiches(),
+    drinks: totalDrinks(),
     people: orderedCount()
   };
   entry.text = snapshotText(entry);
@@ -1946,6 +2001,7 @@ function wire() {
     if (!row) return;
     if (t.dataset.act === 'del') removeItem(row.dataset.id);
     else if (t.dataset.act === 'icon') cycleIcon(row);
+    else if (t.dataset.act === 'drink') toggleDrink(row);
   });
 
   window.addEventListener('online', () => { flushPending().then(() => pollOnce()); });
@@ -2003,7 +2059,8 @@ window.__fatar = {
   priceOf, publishConfig, saveItems, addItem, removeItem, openPrices, closePrices, renderEditor, commitItems,
   saveSnapshot, openArchive, renderArchive, renderArchDetail, get archive() { return archive; },
   buildPrint, printOrder, cancelMine,
-  paidFor, payState, setPaid, grandPaid, grandRemaining, grandOver, payLabel, qtyLabel,
+  paidFor, payState, setPaid, grandPaid, grandRemaining, grandOver, grandNet,
+  isDrink, personSandwiches, personDrinks, totalDrinks, toggleDrink, payLabel, qtyLabel,
   openAddSheet, closeAddSheet, addItemQuick,
   get items() { return items; }
 };
