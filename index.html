@@ -576,8 +576,8 @@ function loadState() {
     localItemsAt = state.pricesAt ? (Date.parse(state.pricesAt) || 0) : 0;
   }
 
-  const m = store.get(KEY_ME);
-  me = (m && CONFIG.people.indexOf(m) !== -1) ? m : null;
+  /* كل مرة بيفتح اللينك بيبدأ من الصفحة الرئيسية (شاشة الأسماء) */
+  me = null;
 }
 
 function persist() { store.set(KEY_STATE, JSON.stringify(state)); }
@@ -1713,7 +1713,7 @@ function boot() {
   loadState();
   loadArchive();
   renderNames();
-  if (me) { renderMenu(); show('scr-menu'); } else { show('scr-name'); }
+  show('scr-name');
   wire();
   updateStatus();
   startWatchdog();
