@@ -397,7 +397,9 @@ const store = {
 let state = { orders: {}, stamps: {} };   // orders: person -> {itemId: qty}   stamps: person -> iso
 let me = null;
 let remote = {};      // person -> {items:{itemId:qty}, at:number}
-let net = 'idle';     // idle | ok | offline | denied
+let readState = 'idle';        // idle | ok | offline
+let canWrite = 'unknown';      // unknown | ok | denied | offline
+let writeState = {};           // person -> pending | ok | offline | denied
 let lastSync = null;
 let pending = {};     // person -> true (not sent yet)
 const pushTimers = {};
@@ -480,8 +482,10 @@ function setQty(person, itemId, q) {
   if (q === 0) delete state.orders[person][itemId];
   else state.orders[person][itemId] = q;
   state.stamps[person] = new Date().toISOString();
+  writeState[person] = 'pending';
   persist();
   schedulePush(person);
+  updateStatus();
 }
 
 function personItems(person) {
@@ -546,9 +550,23 @@ function fetchJSON(url, opts) {
     err => { if (timer) clearTimeout(timer); throw err; });
 }
 
-function setNet(v) {
-  net = v;
-  updateStatus();
+function syncHealth() {
+  const ws = Object.keys(writeState).map(k => writeState[k]);
+  if (canWrite === 'denied' || ws.indexOf('denied') !== -1) return 'denied';
+  if (canWrite === 'offline' || readState === 'offline' || ws.indexOf('offline') !== -1) return 'offline';
+  if (canWrite === 'ok' || readState === 'ok') return 'ok';
+  return 'idle';
+}
+
+function probeWrite() {
+  const url = CONFIG.sync.base + '/' + CONFIG.sync.bucket + '/' + CONFIG.sync.prefix + '0';
+  return fetchJSON(url, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+    body: JSON.stringify({ at: new Date().toISOString() })
+  }).then(res => { canWrite = res.ok ? 'ok' : 'denied'; })
+    .catch(() => { canWrite = 'offline'; })
+    .then(() => { updateStatus(); });
 }
 
 function pushPerson(person) {
@@ -571,10 +589,15 @@ function pushPerson(person) {
     if (!res.ok) throw new Error('http ' + res.status);
     delete pending[person];
     remote[person] = { items: items, at: Date.parse(at) || Date.now() };
-    setNet('ok');
+    writeState[person] = 'ok';
+    canWrite = 'ok';
+    updateStatus();
   }).catch(err => {
     const aborted = err && (err.name === 'AbortError' || err.name === 'TypeError');
-    setNet(aborted ? 'offline' : 'denied');
+    writeState[person] = aborted ? 'offline' : 'denied';
+    if (aborted) { if (canWrite === 'unknown') canWrite = 'offline'; }
+    else canWrite = 'denied';
+    updateStatus();
   });
 }
 
@@ -618,14 +641,12 @@ function pullAll() {
         at: isNaN(at) ? 0 : at
       };
     });
-    if (failed === results.length) {
-      setNet('offline');
-    } else if (failed) {
-      setNet('offline');
+    if (failed) {
+      readState = 'offline';
     } else {
       remote = next;
       lastSync = new Date();
-      setNet('ok');
+      readState = 'ok';
     }
     refreshing = false;
     setSyncBusy(false);
@@ -633,7 +654,8 @@ function pullAll() {
   }).catch(() => {
     refreshing = false;
     setSyncBusy(false);
-    setNet('offline');
+    readState = 'offline';
+    updateStatus();
   });
 }
 
@@ -648,7 +670,7 @@ function startAutoRefresh() {
     const boardOpen = !$('#scr-board').hidden;
     if (!boardOpen) return;
     if (document.hidden) return;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) { setNet('offline'); return; }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) { readState = 'offline'; updateStatus(); return; }
     pullAll();
   }, REFRESH_MS);
 }
@@ -685,18 +707,24 @@ function updateHeader() {
 }
 
 function updateStatus() {
+  const health = syncHealth();
+
   const note = $('#netNote');
   const noteTxt = $('#netNoteTxt');
   if (note && noteTxt) {
-    if (net === 'ok') {
+    const w = me ? writeState[me] : null;
+    if (w === 'ok') {
       note.hidden = false; note.className = 'netnote netnote--ok';
       noteTxt.textContent = 'طلبك متسجل ومتزامن ✓';
-    } else if (net === 'offline') {
-      note.hidden = false; note.className = 'netnote netnote--bad';
-      noteTxt.textContent = 'مش متصل — طلبك محفوظ على جهازك وهيتزامن لما النت يرجع';
-    } else if (net === 'denied') {
+    } else if (w === 'pending') {
+      note.hidden = false; note.className = 'netnote';
+      noteTxt.textContent = 'بيتحفظ…';
+    } else if (w === 'denied') {
       note.hidden = false; note.className = 'netnote netnote--bad';
       noteTxt.textContent = 'المزامنة متوقفة دلوقتي — طلبك محفوظ على جهازك';
+    } else if (w === 'offline') {
+      note.hidden = false; note.className = 'netnote netnote--bad';
+      noteTxt.textContent = 'مش متصل — طلبك محفوظ على جهازك وهيتزامن لما النت يرجع';
     } else {
       note.hidden = true;
     }
@@ -705,15 +733,15 @@ function updateStatus() {
   const line = $('#syncLine');
   const txt = $('#syncTxt');
   if (line && txt) {
-    if (net === 'ok') {
+    if (health === 'ok') {
       line.className = 'sync sync--ok';
       txt.textContent = 'متزامن' + (lastSync ? ' · آخر تحديث ' + clockStr(lastSync) : '');
-    } else if (net === 'offline') {
+    } else if (health === 'offline') {
       line.className = 'sync sync--bad';
       txt.textContent = 'مش متصل — الطلبات بتتحدث لما النت يرجع';
-    } else if (net === 'denied') {
+    } else if (health === 'denied') {
       line.className = 'sync sync--bad';
-      txt.textContent = 'المزامنة متوقفة — السيرفر رافض الكتابة دلوقتي';
+      txt.textContent = 'المزامنة متوقفة — السيرفر رافض استقبال الطلبات';
     } else {
       line.className = 'sync';
       txt.textContent = 'بيتحدّث…';
@@ -890,7 +918,6 @@ function step(delta, itemId) {
   }
   updateBar();
   updateHeader();
-  setNet('idle');
 }
 
 async function copyText(text) {
@@ -918,15 +945,19 @@ function resetAll() {
   const btn = $('#btnReset');
   btn.disabled = true;
   btn.textContent = 'بيتصفّر…';
+  const probeUrl = CONFIG.sync.base + '/' + CONFIG.sync.bucket + '/' + CONFIG.sync.prefix + '0';
   const jobs = CONFIG.people.map(p => fetchJSON(urlFor(p), { method: 'DELETE' })
-    .then(() => true, () => false));
+    .then(() => true, () => false))
+    .concat([fetchJSON(probeUrl, { method: 'DELETE' }).then(() => true, () => false)]);
   Promise.all(jobs).then(() => {
     state = { orders: {}, stamps: {} };
     persist();
     remote = {};
     pending = {};
+    writeState = {};
     lastSync = new Date();
-    setNet('ok');
+    readState = 'ok';
+    probeWrite();
     btn.disabled = false;
     btn.textContent = 'تصفير الفطار';
     renderBoard();
@@ -981,7 +1012,7 @@ function wire() {
   $('#btnReset').addEventListener('click', resetAll);
 
   window.addEventListener('online', () => { flushPending().then(() => pullAll()); });
-  window.addEventListener('offline', () => setNet('offline'));
+  window.addEventListener('offline', () => { readState = 'offline'; updateStatus(); });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && !$('#scr-board').hidden) pullAll();
   });
@@ -990,6 +1021,7 @@ function wire() {
 function openBoard() {
   renderBoard();
   show('scr-board');
+  probeWrite();
   pullAll();
 }
 
@@ -1000,6 +1032,7 @@ function boot() {
   wire();
   startAutoRefresh();
   updateStatus();
+  probeWrite();
   pullAll();
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
@@ -1014,7 +1047,10 @@ window.__fatar = {
   get orders() { return state.orders; },
   get state() { return state; },
   get remote() { return remote; },
-  get net() { return net; },
+  get net() { return syncHealth(); },
+  get canWrite() { return canWrite; },
+  get writeState() { return writeState; },
+  probeWrite, syncHealth,
   get pending() { return pending; },
   setQty, itemsFor, personTotal, itemCount, grandTotal, totalSandwiches, orderedCount,
   orderText, pickPerson, step, renderBoard, renderNames, renderMenu, openBoard,
