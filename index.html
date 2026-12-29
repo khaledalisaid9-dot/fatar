@@ -209,7 +209,7 @@
   .prow__av{flex:0 0 auto;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:#fdeacb;color:#96500b;font-size:12.5px;font-weight:800}
   .prow__body{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
   .prow__name{font-size:14.5px;font-weight:700;display:block}
-  .prow__items{font-size:12.5px;color:var(--muted);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .prow__items{font-size:12.5px;color:var(--muted);display:block;overflow-wrap:anywhere;line-height:1.5}
   .prow__none .prow__name{color:#a99e94;font-weight:600}
   .prow__total{font-weight:800;font-size:14.5px;font-variant-numeric:tabular-nums;flex:0 0 auto}
   .prow__total span{font-size:11.5px;font-weight:600;color:var(--muted)}
@@ -288,6 +288,12 @@
   .foot{margin-top:18px;text-align:center;font-size:11.5px;color:#b3a89e}
   .credit{margin-top:26px;text-align:center;font-size:12px;color:#a99e94;letter-spacing:.2px}
 
+  /* ---------- تحديث الصفحة ---------- */
+  .upd{position:sticky;top:0;z-index:60;display:flex;align-items:center;gap:10px;justify-content:center;
+    background:#1f1a15;color:#fff;padding:9px 14px;font-size:13px;font-weight:700}
+  .upd[hidden]{display:none}
+  .upd button{background:#f0a020;color:#231a10;border:0;border-radius:10px;padding:6px 12px;font:inherit;font-weight:800;cursor:pointer}
+
   /* ---------- print ---------- */
   #printArea{display:none}
   @media print{
@@ -320,6 +326,11 @@
 </style>
 </head>
 <body>
+<div class="upd" id="updBar" hidden>
+  <span>فيه نسخة جديدة من الصفحة</span>
+  <button id="updBtn" type="button">تحديث</button>
+</div>
+
 <div class="app">
   <header class="hd">
     <div class="hd__row">
@@ -510,10 +521,17 @@ const CONFIG = {
     base: 'https://ntfy.envs.net',
     topic: 'fatar-khaled-7q2x9m4b'
   },
+  /* المنيو الأساسي — نفس الأسعار اللي على التوبيك و config.json.
+     موجود هنا كمان عشان لو النت قطع أو config.json ماجاش، الصفحة متوريش أسعار قديمة */
   items: [
-    { id: 'foul',    name: 'فول',   price: 20, icon: 'foul' },
-    { id: 'taameya', name: 'طعمية', price: 15, icon: 'taameya' },
-    { id: 'batates', name: 'بطاطس', price: 25, icon: 'batates' }
+    { id: 'foul',          name: 'فول',          price: 12, icon: 'foul',    kind: 'sandwich' },
+    { id: 'taameya',       name: 'طعمية',        price: 12, icon: 'taameya', kind: 'sandwich' },
+    { id: 'batates',       name: 'بطاطس',        price: 16, icon: 'batates', kind: 'sandwich' },
+    { id: 'itmmy74duz6',   name: 'بيرة',         price: 20, icon: 'plate',   kind: 'drink' },
+    { id: 'itmmy74enzm',   name: 'عصير التفاح',  price: 15, icon: 'plate',   kind: 'drink' },
+    { id: 'itmmy74kix3',   name: 'حاجه ساقعه',   price: 15, icon: 'plate',   kind: 'drink' },
+    { id: 'itmmy7cxpos',   name: 'عيش',          price: 2,  icon: 'plate',   kind: 'sandwich' },
+    { id: 'itmshipsee01',  name: 'شيبسى',        price: 10, icon: 'plate',   kind: 'snack' }
   ],
   people: [
     'خالد على', 'هيكل', 'عصام', 'أنور', 'عبدالله',
@@ -576,18 +594,21 @@ let localItemsAt = 0;      // آخر تعديل من الجهاز ده
 let remoteItemsAt = 0;     // آخر config جاى من الـtopic
 let newItemIcon = 'plate'; // أيقونة البند الجديد فى المحرر
 let resetAt = 0;          // آخر تصفير (وقت السيرفر بالمللى)
+let cfgSeenAt = 0;        // آخر مرة التوبيك كان فيه رسالة منيو (وقت السيرفر)
 let readState = 'idle';   // idle | ok | offline
 let writeState = {};      // person -> pending | ok | offline | denied
 let lastSync = null;
 let pending = {};         // person -> true
 const pushTimers = {};
+const retryTimers = {};   // person -> timer id (محاولة تانية لما السيرفر يرفض مؤقتًا)
+let retryTries = {};      // person -> عدد المحاولات
 
 let streamAbort = null;
 let streamOpen = false;
 let lastLineAt = 0;
 let staleLocal = {};        /* طلبات من يوم فات كانت محفوظة على الجهاز */
 let pastOrders = {};        /* رسايل من التوبيك تاريخها قبل النهارده — مش بتتحسب */
-const BUILD = '2026-12-29a';
+const BUILD = '2026-12-29b';
 let rollBusy = false;
 const KEY_DAYMARK = 'fatar:daymark:v1';
 let reconnectTimer = null;
@@ -994,6 +1015,7 @@ function fetchJSON(url, opts) {
 function syncHealth() {
   const ws = Object.keys(writeState).map(k => writeState[k]);
   if (ws.indexOf('denied') !== -1) return 'denied';
+  if (ws.indexOf('retry') !== -1) return 'retry';
   if (readState === 'offline' || ws.indexOf('offline') !== -1) return 'offline';
   if (readState === 'ok') return 'ok';
   return 'idle';
@@ -1005,7 +1027,10 @@ function applyPayload(payload, serverTimeMs) {
   const st = Number(serverTimeMs) || 0;
 
   if (payload.type === 'config') {
-    const cat = Date.parse(payload.at || '') || st || 0;
+    /* rev = وقت تعديل المنيو نفسه. إعادة نشر نسخة قديمة بتحمل نفس الـrev، فمش بتغلب الأحدث */
+    const cat = Number(payload.rev) || st || Date.parse(payload.at || '') || 0;
+    if (!cat) return;
+    cfgSeenAt = st || Date.now();          /* التوبيك فيه منيو دلوقتي */
     if (cat < remoteItemsAt) return;
     if (cat <= localItemsAt) { remoteItemsAt = cat; return; }
     if (Array.isArray(payload.items)) {
@@ -1017,6 +1042,11 @@ function applyPayload(payload, serverTimeMs) {
       return;
     }
     remoteItemsAt = cat;
+    localItemsAt = Math.max(localItemsAt, cat);   /* ده بقى المنيو اللي الجهاز ده شايله */
+    /* نحفظ المنيو على الجهاز كمان: لو كاش التوبيك انتهى الصفحة ماترجعش لأسعار قديمة */
+    state.items = items.map(it => ({ id: it.id, name: it.name, price: it.price, icon: it.icon, kind: kindOf(it) }));
+    state.itemsAt = new Date(cat).toISOString();
+    persist();
     return;
   }
 
@@ -1031,7 +1061,8 @@ function applyPayload(payload, serverTimeMs) {
   if (st && st < resetAt) return;              // رسالة قديمة قبل التصفير
   const name = (CONFIG.people.indexOf(payload.name) !== -1) ? payload.name : null;
   if (!name) return;
-  const at = Date.parse(payload.at || '') || st || 0;
+  /* وقت السيرفر هو المرجع — ساعة الجهاز ممكن تكون غلط فتتحسب طلب النهاردة طلب قديم */
+  const at = st || Date.parse(payload.at || '') || 0;
   /* أي طلب مش من النهارده ميتحسبش خالص — بيتحفظ للأرشيف وبس */
   if (dayKey(new Date(at)) !== dayKey()) {
     const prev = pastOrders[name];
@@ -1158,6 +1189,7 @@ function pollOnce() {
       updateStatus();
       renderCurrent();
       dayRollover();
+      maybeRefreshConfig();
     });
 }
 
@@ -1168,7 +1200,12 @@ function setSyncBusy(on) {
 
 function startWatchdog() {
   if (watchdogTimer) clearInterval(watchdogTimer);
-  setInterval(() => { if (!document.hidden) dayRollover(); }, 60000);
+  /* كل دقيقة: لفّ يوم جديد، وكمان اسأل السيرفر لو البث ساكت بدرى (عشان الطلبات ماتتأخرش) */
+  setInterval(() => {
+    if (document.hidden) return;
+    dayRollover();
+    if (!streamOpen || Date.now() - lastLineAt > 45000) pollOnce();
+  }, 60000);
   watchdogTimer = setInterval(() => {
     if (document.hidden) return;
     if (streamOpen && Date.now() - lastLineAt > STREAM_STALE_MS) {
@@ -1200,15 +1237,32 @@ function publishPerson(person) {
     if (!res.ok) throw new Error('http ' + res.status);
     return res.json().then(m => m, () => null).then(m => {
       delete pending[person];
+      retryTries[person] = 0;
       writeState[person] = 'ok';
-      applyPayload(payload, (m && m.time) ? m.time * 1000 : Date.now());
+      const srv = (m && m.time) ? m.time * 1000 : 0;
+      /* نربط وقت التعديل بساعة السيرفر عشان المقارنة مع الأجهزة التانية تبقى عادلة */
+      if (srv && state.stamps[person] === at) { state.stamps[person] = new Date(srv).toISOString(); persist(); }
+      applyPayload(payload, srv || Date.now());
       lastSync = new Date();
       updateStatus();
       renderCurrent();
     });
   }).catch(err => {
     const off = err && (err.name === 'AbortError' || err.name === 'TypeError');
-    writeState[person] = off ? 'offline' : 'denied';
+    const code = (function () { const m = /http (\d+)/.exec((err && err.message) || ''); return m ? Number(m[1]) : 0; })();
+    /* النت فصل، أو السيرفر مشغول (429/5xx): بنحاول تاني لوحدنا بدل ما نقول للزميل إن الطلب راح */
+    const again = off || !code || code === 408 || code === 429 || code >= 500;
+    if (again) {
+      writeState[person] = 'retry';
+      retryTries[person] = (retryTries[person] || 0) + 1;
+      const wait = Math.min(60000, 4000 * Math.pow(2, retryTries[person] - 1));
+      clearTimeout(retryTimers[person]);
+      retryTimers[person] = setTimeout(() => {
+        if (pending[person]) publishPerson(person);
+      }, wait);
+    } else {
+      writeState[person] = 'denied';
+    }
     updateStatus();
   });
 }
@@ -1224,11 +1278,14 @@ function flushPending() {
   return Promise.all(who.map(p => publishPerson(p)));
 }
 
-function publishConfig() {
+function publishConfig(opts) {
+  const o = opts || {};
+  const rev = Number(o.rev) || Number(localItemsAt) || Date.now();
   const payload = {
     type: 'config',
     items: items.map(it => ({ id: it.id, name: it.name, price: it.price, icon: it.icon, kind: kindOf(it) })),
-    at: new Date().toISOString()
+    rev: rev,
+    at: new Date(rev).toISOString()
   };
   return fetchJSON(topicUrl(''), {
     method: 'POST',
@@ -1239,10 +1296,13 @@ function publishConfig() {
     return res.json().then(m => m, () => null).then(m => {
       const st = (m && m.time) ? m.time * 1000 : (Date.parse(payload.at) || Date.now());
       state.pendingConfig = false;
-      state.itemsAt = new Date(st).toISOString();
-      persist();
-      localItemsAt = st;
-      remoteItemsAt = st;
+      if (!o.silent) {
+        state.itemsAt = new Date(rev).toISOString();
+        persist();
+        localItemsAt = rev;
+      }
+      remoteItemsAt = Math.max(remoteItemsAt || 0, rev);
+      cfgSeenAt = Date.now();              /* إحنا لسه ناشرينه، يبقى موجود على التوبيك */
       return true;
     });
   }).catch(() => {
@@ -1265,6 +1325,19 @@ function commitItems(nextItems, msg) {
     if (!ok) toast('اتحفظ على جهازك — هيتزامن لما النت يرجع');
     else if (msg) toast(msg);
   });
+}
+
+/* التوبيك بيمسح الرسايل بعد ~12 ساعة. أول جهاز يفتح بعد كده بيعيد نشر آخر منيو عنده،
+   بنفس وقته الأصلي، فالأسعار ماترجعش لقيمة قديمة تاني الصبح */
+let lastCfgRefreshAt = 0;
+function maybeRefreshConfig() {
+  if (!Array.isArray(state.items) || !state.items.length) return;  /* مفيش منيو محفوظ على الجهاز */
+  if (!localItemsAt) return;                                       /* المنيو جاي من config.json مش من تعديل */
+  const now = Date.now();
+  if (now - lastCfgRefreshAt < 10 * 60 * 1000) return;             /* مش بنبعت أكتر من مرة كل ١٠ دقايق */
+  if (cfgSeenAt && (now - cfgSeenAt) < 3 * 3600 * 1000) return;    /* التوبيك فيه منيو لسه */
+  lastCfgRefreshAt = now;
+  publishConfig({ rev: localItemsAt, silent: true });
 }
 
 /* ---------- محرر المنيو والأسعار ---------- */
@@ -1485,6 +1558,9 @@ function updateStatus() {
     } else if (w === 'pending') {
       note.hidden = false; note.className = 'netnote';
       noteTxt.textContent = 'بيتحفظ…';
+    } else if (w === 'retry') {
+      note.hidden = false; note.className = 'netnote';
+      noteTxt.textContent = 'طلبك محفوظ على جهازك — بيحاول يبعته تاني…';
     } else if (w === 'denied') {
       note.hidden = false; note.className = 'netnote netnote--bad';
       noteTxt.textContent = 'المزامنة متوقفة دلوقتي — طلبك محفوظ على جهازك';
@@ -1505,6 +1581,9 @@ function updateStatus() {
     } else if (health === 'offline') {
       line.className = 'sync sync--bad';
       txt.textContent = 'مش متصل — الطلبات بتتحدث لما النت يرجع';
+    } else if (health === 'retry') {
+      line.className = 'sync';
+      txt.textContent = 'بيحاول يبعت الطلب تاني — محفوظ على الجهاز';
     } else if (health === 'denied') {
       line.className = 'sync sync--bad';
       txt.textContent = 'المزامنة متوقفة — السيرفر رافض الطلبات دلوقتي';
@@ -2095,6 +2174,14 @@ function renderArchDetail(id) {
 function downloadText(filename, text) {
   try {
     const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    /* على الموبايل: شيت المشاركة بيحفظ/يبعت الملف بطريقة مضمونة أكتر من التنزيل */
+    try {
+      const file = (typeof File !== 'undefined') ? new File([blob], filename, { type: 'text/plain' }) : null;
+      if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file], title: filename }).catch(() => {});
+        return;
+      }
+    } catch (e) {}
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -2108,6 +2195,32 @@ function downloadText(filename, text) {
 function openArchive() {
   renderArchive();
   show('scr-archive');
+}
+
+/* ---------------- تحديث النسخة ---------------- */
+/* الصفحة بتفضل مفتوحة عند الزمايل اليوم كله — بنقارن رقم النسخة المنشورة باللي في إيدينا */
+const VERSION_POLL_MS = 5 * 60 * 1000;
+let latestBuild = null;
+
+function checkVersion() {
+  return fetchJSON('./version.json?t=' + Date.now(), { cache: 'no-store' })
+    .then(res => (res.ok ? res.json() : null))
+    .then(j => {
+      if (!j || !j.build || j.build === BUILD) return false;
+      latestBuild = j.build;
+      const bar = $('#updBar');
+      if (bar) bar.hidden = false;
+      return true;
+    })
+    .catch(() => false);
+}
+
+function reloadForUpdate() {
+  const sheetOpen = !$('#priceSheet').hidden || !$('#addSheet').hidden;
+  if (sheetOpen) return;                       /* مش بنقطع عليه وهو بيعدل */
+  const el = document.activeElement;
+  if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return;
+  location.reload();
 }
 
 /* ---------------- toast ---------------- */
@@ -2289,7 +2402,11 @@ function wire() {
     if (document.hidden) return;
     if (!$('#scr-board').hidden) pollOnce();
     if (!streamOpen) startStream();
+    if (latestBuild) reloadForUpdate();
+    else checkVersion().then(found => { if (found) reloadForUpdate(); });
   });
+
+  $('#updBtn').addEventListener('click', () => location.reload());
 }
 
 function openBoard() {
@@ -2311,6 +2428,10 @@ function boot() {
     startStream();
     if (state.pendingReset) publishReset();
     if (state.pendingConfig) publishConfig();
+    maybeRefreshConfig();
+    checkVersion();
+    setInterval(checkVersion, VERSION_POLL_MS);
+    setInterval(() => { if (!document.hidden) maybeRefreshConfig(); }, 20 * 60 * 1000);
   });
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('./sw.js?v=' + BUILD, { updateViaCache: 'none' }).catch(() => {});
@@ -2343,6 +2464,7 @@ window.__fatar = {
   isDrink, kindOf, guessKind, normalizeKind, setRowKind, setQuickKind, KIND_LABEL,
   get pastOrders() { return pastOrders; },
   dayRollover, buildDayEntry, personDayInfo, archiveDay, dayKey, dayLabelOf, loadBaselineConfig,
+  maybeRefreshConfig, checkVersion, publishConfig,
   personSandwiches, personSnacks, personDrinks, totalSnacks, totalDrinks, payRoll, payRowText, payLabel, qtyLabel,
   openAddSheet, closeAddSheet, addItemQuick,
   get items() { return items; }

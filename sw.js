@@ -1,4 +1,4 @@
-const CACHE = 'fatar-v4';
+const CACHE = 'fatar-v5';
 const SHELL = ['./', './index.html'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -20,6 +20,7 @@ self.addEventListener('fetch', e => {
       const copy = res.clone();
       caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {});
       return res;
-    }).catch(() => caches.match(req).then(r => r || caches.match('./index.html')))
+    }).catch(() => caches.match(req).then(r => r ||
+      (req.mode === 'navigate' ? caches.match('./index.html') : Response.error())))
   );
 });
