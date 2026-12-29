@@ -1558,7 +1558,7 @@ function renderMenu() {
       '<div class="item__emoji">' + iconSVG(it.icon) + '</div>' +
       '<div class="item__info">' +
         '<div class="item__name">' + it.name + '</div>' +
-        '<div class="item__price">' + money(priceOf(it.id)) + ' ' + CONFIG.currency + ' للسندوتش</div>' +
+        '<div class="item__price">' + money(priceOf(it.id)) + ' ' + CONFIG.currency + ' ' + (kindOf(it) === 'drink' ? 'للمشروب' : (kindOf(it) === 'snack' ? 'للسناك' : 'للسندوتش')) + '</div>' +
       '</div>' +
       '<div class="stepper">' +
         '<button type="button" data-act="plus" aria-label="أكتر">+</button>' +
