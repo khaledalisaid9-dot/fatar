@@ -585,6 +585,9 @@ const pushTimers = {};
 let streamAbort = null;
 let streamOpen = false;
 let lastLineAt = 0;
+let staleLocal = {};        /* طلبات من يوم فات كانت محفوظة على الجهاز */
+let rollBusy = false;
+const KEY_DAYMARK = 'fatar:daymark:v1';
 let reconnectTimer = null;
 let watchdogTimer = null;
 let renderTimer = null;
@@ -629,11 +632,13 @@ function loadState() {
     }
   }
 
-  /* طلب النهارده بس — أى طلب من يوم فات بيتشال لوحده */
+  /* طلب النهارده بس — أى طلب من يوم فات بيتأرشف لوحده بعد أول مزامنة */
   const today = dayKey();
+  staleLocal = {};
   Object.keys(state.stamps).forEach(p => {
     const d = new Date(state.stamps[p]);
     if (isNaN(d.getTime()) || dayKey(d) !== today) {
+      staleLocal[p] = { items: Object.assign({}, state.orders[p] || {}), paid: state.paid[p] || 0, stamp: state.stamps[p] };
       delete state.stamps[p];
       delete state.orders[p];
       delete state.paid[p];
@@ -1122,6 +1127,7 @@ function pollOnce() {
       setSyncBusy(false);
       updateStatus();
       renderCurrent();
+      dayRollover();
     });
 }
 
@@ -1132,6 +1138,7 @@ function setSyncBusy(on) {
 
 function startWatchdog() {
   if (watchdogTimer) clearInterval(watchdogTimer);
+  setInterval(() => { if (!document.hidden) dayRollover(); }, 60000);
   watchdogTimer = setInterval(() => {
     if (document.hidden) return;
     if (streamOpen && Date.now() - lastLineAt > STREAM_STALE_MS) {
@@ -1759,6 +1766,140 @@ function cancelMine() {
   toast('طلبك اتلغى');
 }
 
+/* ---------------- بداية يوم جديد ---------------- */
+/* بنجمع طلبات كل زميل ومعاه يومها (من الجهاز أو من التوبيك) */
+function personDayInfo(person) {
+  const st = staleLocal[person];
+  if (st && st.stamp && Object.keys(st.items || {}).length) {
+    return { day: dayKey(new Date(st.stamp)), items: st.items, paid: st.paid || 0, at: Date.parse(st.stamp) || 0 };
+  }
+  const l = localItems(person);
+  if (l && Object.keys(l).length) {
+    const t = localStamp(person);
+    return { day: dayKey(new Date(t || Date.now())), items: l, paid: paidFor(person), at: t };
+  }
+  const r = remote[person];
+  if (r && r.at && r.items && Object.keys(r.items).length) {
+    return { day: dayKey(new Date(r.at)), items: r.items, paid: r.paid || 0, at: r.at };
+  }
+  return null;
+}
+
+function dayLabelOf(day) {
+  const parts = String(day || '').split('-');
+  if (parts.length !== 3) return day;
+  return Number(parts[2]) + '/' + Number(parts[1]) + '/' + parts[0];
+}
+
+/* بيبني سنابشوت ليوم كامل من الطلبات اللي لسه متسجلة */
+function buildDayEntry(day) {
+  const rows = [];
+  const itemQty = {};
+  let sandwiches = 0, snacks = 0, drinks = 0, lastAt = 0;
+  CONFIG.people.forEach(p => {
+    const info = personDayInfo(p);
+    if (!info || info.day !== day) return;
+    const its = items.filter(it => (info.items[it.id] || 0) > 0).map(it => ({ ...it, qty: info.items[it.id] }));
+    if (!its.length) return;
+    its.forEach(i => {
+      itemQty[i.name] = (itemQty[i.name] || 0) + i.qty;
+      const k = kindOf(i);
+      if (k === 'snack') snacks += i.qty;
+      else if (k === 'drink') drinks += i.qty;
+      else sandwiches += i.qty;
+    });
+    const total = its.reduce((s, i) => s + i.qty * i.price, 0);
+    const paid = Math.max(0, Number(info.paid) || 0);
+    rows.push({
+      name: p,
+      items: its.map(i => qtyLabel(i.qty, i.name)),
+      total: total,
+      paid: paid,
+      rem: Math.max(0, total - paid),
+      over: Math.max(0, paid - total)
+    });
+    lastAt = Math.max(lastAt, info.at || 0);
+  });
+  if (!rows.length) return null;
+
+  const rank = r => (r.rem > 0 ? 0 : (r.over > 0 ? 1 : 2));
+  rows.sort((a, b) => (rank(a) - rank(b)) || ((b.rem || b.over) - (a.rem || a.over)) || a.name.localeCompare(b.name));
+
+  const grand = rows.reduce((s, r) => s + r.total, 0);
+  const paid = rows.reduce((s, r) => s + r.paid, 0);
+  const rem = rows.reduce((s, r) => s + r.rem, 0);
+  const over = rows.reduce((s, r) => s + r.over, 0);
+  const roll = rows.map(r => r.rem > 0
+    ? r.name + ' عليه ' + money(r.rem) + ' ' + CONFIG.currency
+    : (r.over > 0 ? r.name + ' ليه ' + money(r.over) + ' ' + CONFIG.currency : r.name + ' حسابه كامل ✓'));
+
+  const when = new Date(lastAt || Date.now());
+  const entry = {
+    id: 'auto-' + day,
+    dayKey: day,
+    auto: true,
+    at: when.toISOString(),
+    day: when.getDate(),
+    dateLabel: dayLabelOf(day),
+    timeLabel: clockStr(when).slice(0, 5),
+    rows: rows,
+    itemTotals: items.map(it => ({ name: it.name, qty: itemQty[it.name] || 0 })),
+    grand: grand,
+    paid: paid,
+    rem: rem,
+    over: over,
+    roll: roll,
+    sandwiches: sandwiches,
+    snacks: snacks,
+    drinks: drinks,
+    people: rows.length
+  };
+  entry.text = snapshotText(entry);
+  return entry;
+}
+
+function archiveDay(entry) {
+  if (!entry) return false;
+  const dup = archive.some(e => (e.dayKey && e.dayKey === entry.dayKey) || e.dateLabel === entry.dateLabel);
+  if (dup) return false;
+  archive.unshift(entry);
+  archive = archive.slice(0, 60);
+  persistArchive();
+  return true;
+}
+
+/* لو فيه طلبات من يوم فات: تتأرشف لوحدها والصفحة تبدأ فاضية */
+function dayRollover() {
+  if (rollBusy) return;
+  const today = dayKey();
+  const past = {};
+  CONFIG.people.forEach(p => {
+    const info = personDayInfo(p);
+    if (info && info.day !== today) past[info.day] = true;
+  });
+  const days = Object.keys(past).sort();
+  if (!days.length) return;
+  if (store.get(KEY_DAYMARK) === days[days.length - 1]) return;
+  rollBusy = true;
+  let saved = 0;
+  days.forEach(d => { if (archiveDay(buildDayEntry(d))) saved++; });
+  store.set(KEY_DAYMARK, days[days.length - 1]);
+  staleLocal = {};
+  publishReset().then(ok => {
+    rollBusy = false;
+    if (ok) {
+      state.orders = {}; state.stamps = {}; state.paid = {};
+      remote = {};
+      persist();
+      renderCurrent();
+    } else {
+      state.pendingReset = true;
+      persist();
+    }
+    if (saved) toast('أوردر اليوم اللي فات اتحفظ فى الأرشيف ✓');
+  });
+}
+
 /* ---------------- archive ---------------- */
 const KEY_ARCHIVE = 'fatar:archive:v1';
 let archive = [];
@@ -2168,6 +2309,7 @@ window.__fatar = {
   buildPrint, printOrder, cancelMine,
   paidFor, payState, setPaid, grandPaid, grandRemaining, grandOver, grandNet, netLabel,
   isDrink, kindOf, guessKind, normalizeKind, setRowKind, setQuickKind, KIND_LABEL,
+  dayRollover, buildDayEntry, personDayInfo, archiveDay, dayKey, dayLabelOf,
   personSandwiches, personSnacks, personDrinks, totalSnacks, totalDrinks, payRoll, payRowText, payLabel, qtyLabel,
   openAddSheet, closeAddSheet, addItemQuick,
   get items() { return items; }
