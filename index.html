@@ -586,6 +586,8 @@ let streamAbort = null;
 let streamOpen = false;
 let lastLineAt = 0;
 let staleLocal = {};        /* طلبات من يوم فات كانت محفوظة على الجهاز */
+let pastOrders = {};        /* رسايل من التوبيك تاريخها قبل النهارده — مش بتتحسب */
+const BUILD = '2026-12-29a';
 let rollBusy = false;
 const KEY_DAYMARK = 'fatar:daymark:v1';
 let reconnectTimer = null;
@@ -1013,6 +1015,17 @@ function applyPayload(payload, serverTimeMs) {
   const name = (CONFIG.people.indexOf(payload.name) !== -1) ? payload.name : null;
   if (!name) return;
   const at = Date.parse(payload.at || '') || st || 0;
+  /* أي طلب مش من النهارده ميتحسبش خالص — بيتحفظ للأرشيف وبس */
+  if (dayKey(new Date(at)) !== dayKey()) {
+    const prev = pastOrders[name];
+    if (!prev || at > prev.at) {
+      const pPaid = (payload.paid != null)
+        ? Math.max(0, Math.min(99999, Math.round(Number(payload.paid) || 0)))
+        : (prev ? prev.paid : 0);
+      pastOrders[name] = { items: namesToItems(payload.items), paid: pPaid, at: at };
+    }
+    return;
+  }
   const cur = remote[name];
   if (cur && cur.at > at) return;
   let paid = null;
@@ -1769,7 +1782,12 @@ function cancelMine() {
 /* ---------------- بداية يوم جديد ---------------- */
 /* بنجمع طلبات كل زميل ومعاه يومها (من الجهاز أو من التوبيك) */
 function personDayInfo(person) {
+  const po = pastOrders[person];
   const st = staleLocal[person];
+  if (po && po.at && Object.keys(po.items || {}).length) {
+    const stAt = (st && st.stamp) ? (Date.parse(st.stamp) || 0) : 0;
+    if (stAt <= po.at) return { day: dayKey(new Date(po.at)), items: po.items, paid: po.paid || 0, at: po.at };
+  }
   if (st && st.stamp && Object.keys(st.items || {}).length) {
     return { day: dayKey(new Date(st.stamp)), items: st.items, paid: st.paid || 0, at: Date.parse(st.stamp) || 0 };
   }
@@ -1885,6 +1903,7 @@ function dayRollover() {
   days.forEach(d => { if (archiveDay(buildDayEntry(d))) saved++; });
   store.set(KEY_DAYMARK, days[days.length - 1]);
   staleLocal = {};
+  pastOrders = {};
   publishReset().then(ok => {
     rollBusy = false;
     if (ok) {
@@ -2283,13 +2302,14 @@ function boot() {
     if (state.pendingConfig) publishConfig();
   });
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=' + BUILD, { updateViaCache: 'none' }).catch(() => {});
   }
 }
 
 boot();
 
 /* للاختبار */
+document.documentElement.dataset.build = BUILD;
 window.__fatar = {
   CONFIG, ICONS,
   get orders() { return state.orders; },
@@ -2308,7 +2328,9 @@ window.__fatar = {
   saveSnapshot, openArchive, renderArchive, renderArchDetail, get archive() { return archive; },
   buildPrint, printOrder, cancelMine,
   paidFor, payState, setPaid, grandPaid, grandRemaining, grandOver, grandNet, netLabel,
+  BUILD,
   isDrink, kindOf, guessKind, normalizeKind, setRowKind, setQuickKind, KIND_LABEL,
+  get pastOrders() { return pastOrders; },
   dayRollover, buildDayEntry, personDayInfo, archiveDay, dayKey, dayLabelOf,
   personSandwiches, personSnacks, personDrinks, totalSnacks, totalDrinks, payRoll, payRowText, payLabel, qtyLabel,
   openAddSheet, closeAddSheet, addItemQuick,
