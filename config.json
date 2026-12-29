@@ -57,6 +57,13 @@
       "price": 10,
       "icon": "plate",
       "kind": "snack"
+    },
+    {
+      "id": "itmmy8f0z25",
+      "name": "قرص طعمية محشية",
+      "price": 5,
+      "icon": "plate",
+      "kind": "sandwich"
     }
   ]
 }
