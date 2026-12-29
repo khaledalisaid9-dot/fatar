@@ -601,6 +601,23 @@ function dayKey(d) {
   return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
 }
 
+/* منيو احتياطي دائم من الملف نفسه — عشان الأسعار متضيعش لو كاش التوبيك انتهى */
+function loadBaselineConfig() {
+  if (Array.isArray(state.items) && state.items.length) return Promise.resolve(false);
+  return fetch('./config.json?b=' + BUILD, { cache: 'no-store' })
+    .then(r => (r.ok ? r.json() : null))
+    .then(j => {
+      if (!j || !Array.isArray(j.items) || !j.items.length) return false;
+      if (remoteItemsAt) return false;
+      items = sanitizeItems(j.items);
+      state.items = items.map(it => ({ id: it.id, name: it.name, price: it.price, icon: it.icon, kind: kindOf(it) }));
+      persist();
+      renderCurrent();
+      return true;
+    })
+    .catch(() => false);
+}
+
 function loadState() {
   let raw = store.get(KEY_STATE);
   if (raw) {
@@ -1904,19 +1921,13 @@ function dayRollover() {
   store.set(KEY_DAYMARK, days[days.length - 1]);
   staleLocal = {};
   pastOrders = {};
-  publishReset().then(ok => {
-    rollBusy = false;
-    if (ok) {
-      state.orders = {}; state.stamps = {}; state.paid = {};
-      remote = {};
-      persist();
-      renderCurrent();
-    } else {
-      state.pendingReset = true;
-      persist();
-    }
-    if (saved) toast('أوردر اليوم اللي فات اتحفظ فى الأرشيف ✓');
-  });
+  /* مش محتاجين نصفر التوبيك: رسايل أمس بتتجاهل عند القراءة خلاص */
+  state.orders = {}; state.stamps = {}; state.paid = {};
+  remote = {};
+  persist();
+  rollBusy = false;
+  renderCurrent();
+  if (saved) toast('أوردر اليوم اللي فات اتحفظ فى الأرشيف ✓');
 }
 
 /* ---------------- archive ---------------- */
@@ -2296,7 +2307,7 @@ function boot() {
   wire();
   updateStatus();
   startWatchdog();
-  pollOnce().then(() => {
+  loadBaselineConfig().then(() => pollOnce()).then(() => {
     startStream();
     if (state.pendingReset) publishReset();
     if (state.pendingConfig) publishConfig();
@@ -2331,7 +2342,7 @@ window.__fatar = {
   BUILD,
   isDrink, kindOf, guessKind, normalizeKind, setRowKind, setQuickKind, KIND_LABEL,
   get pastOrders() { return pastOrders; },
-  dayRollover, buildDayEntry, personDayInfo, archiveDay, dayKey, dayLabelOf,
+  dayRollover, buildDayEntry, personDayInfo, archiveDay, dayKey, dayLabelOf, loadBaselineConfig,
   personSandwiches, personSnacks, personDrinks, totalSnacks, totalDrinks, payRoll, payRowText, payLabel, qtyLabel,
   openAddSheet, closeAddSheet, addItemQuick,
   get items() { return items; }

@@ -1,0 +1,62 @@
+{
+  "note": "منيو الفطار — بيتقرا كأساس لو التوبيك فاضي والجهاز مالوش نسخة",
+  "currency": "جنيه",
+  "items": [
+    {
+      "id": "foul",
+      "name": "فول",
+      "price": 12,
+      "icon": "foul",
+      "kind": "sandwich"
+    },
+    {
+      "id": "taameya",
+      "name": "طعمية",
+      "price": 12,
+      "icon": "taameya",
+      "kind": "sandwich"
+    },
+    {
+      "id": "batates",
+      "name": "بطاطس",
+      "price": 16,
+      "icon": "batates",
+      "kind": "sandwich"
+    },
+    {
+      "id": "itmmy74duz6",
+      "name": "بيرة",
+      "price": 20,
+      "icon": "plate",
+      "kind": "drink"
+    },
+    {
+      "id": "itmmy74enzm",
+      "name": "عصير التفاح",
+      "price": 15,
+      "icon": "plate",
+      "kind": "drink"
+    },
+    {
+      "id": "itmmy74kix3",
+      "name": "حاجه ساقعه",
+      "price": 15,
+      "icon": "plate",
+      "kind": "drink"
+    },
+    {
+      "id": "itmmy7cxpos",
+      "name": "عيش",
+      "price": 2,
+      "icon": "plate",
+      "kind": "sandwich"
+    },
+    {
+      "id": "itmshipsee01",
+      "name": "شيبسى",
+      "price": 10,
+      "icon": "plate",
+      "kind": "snack"
+    }
+  ]
+}
